@@ -256,6 +256,8 @@ async function apaleoStays(s: Hotel, now: Date): Promise<StayInput[]> {
 /** Mews Connector API: started and confirmed reservations around now, with room and customer names. */
 async function mewsStays(s: Hotel, now: Date): Promise<StayInput[]> {
   const base = (s.mewsPlatformUrl || 'https://api.mews.com').replace(/\/$/, '');
+  // The tokens only go to Mews itself (production or demo), never to an address on this server's network
+  if (!/^https:\/\/([a-z0-9-]+\.)*mews(-demo)?\.com$/i.test(base)) throw new Error('The Mews platform address must be a mews.com address');
   const auth = { ClientToken: s.mewsClientToken, AccessToken: s.mewsAccessToken, Client: 'RHIS Captive Portal' };
   const call = async <T>(op: string, body: Record<string, unknown>) =>
     json<T>(await fetch(`${base}/api/connector/v1/${op}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...auth, ...body }), signal: AbortSignal.timeout(30_000) }));

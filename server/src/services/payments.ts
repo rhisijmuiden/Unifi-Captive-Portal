@@ -4,6 +4,7 @@ import { db, schema } from '../db/index.js';
 import type { GuestSession, Payment, PaymentPackage } from '../db/schema.js';
 import { normalizeLocale, t, type Locale } from '../i18n/index.js';
 import { badRequest } from '../lib/errors.js';
+import { forEachLimit } from '../lib/concurrency.js';
 import { moneyLabel } from '../shared/guestStrings.js';
 import { authorizeSession } from './guests.js';
 import { sendGuestMail } from './notifications.js';
@@ -233,7 +234,8 @@ export async function pollOpenPayments() {
   const rows = await db.query.payments.findMany({
     where: and(eq(schema.payments.status, 'open'), gt(schema.payments.createdAt, new Date(Date.now() - 3600_000))),
   });
-  for (const p of rows) await refreshPayment(p).catch(() => undefined);
+  // Each payment is its own provider call; a few at a time so a slow provider does not stall the minute
+  await forEachLimit(rows, 4, (p) => refreshPayment(p).catch(() => undefined));
   // Older open payments will not be paid anymore
   await db
     .update(schema.payments)

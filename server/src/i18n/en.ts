@@ -49,6 +49,8 @@ const en: Messages = {
     consoleTarget: 'Choose a console or enter its address',
     chooseSite: 'Choose at least one site',
     unifi: 'UniFi: {{reason}}',
+    unifiRateLimited: 'UniFi is limiting the number of requests right now. Wait a minute and try again.',
+    unifiIntegrationOnly: 'UniFi Site Manager only allows the official Integration API for this console. Update the console to UniFi Network 9.1 or newer (11.0.97+ recommended).',
     unifiNotOwner: 'UniFi refused the API key: it was not created by the owner of the console. Create the key in unifi.ui.com while signed in as the owner, or in the organisation of your Fabric (Settings → API Keys) with access to Site Manager and Network.',
     consoleKeyFromFabric: 'This console uses the API key of its Fabric. Replace the key on the Fabric instead.',
     chooseConsole: 'Choose at least one console',

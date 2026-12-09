@@ -5,6 +5,7 @@ import { db, schema } from '../db/index.js';
 import { audit, tenantScope } from '../lib/auth.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { uuidParam } from '../lib/ids.js';
+import { endGuestAccess } from '../services/guests.js';
 import { createVouchers, formatCode, voucherStatus } from '../services/vouchers.js';
 
 const limit = (max: number, min = 1) => z.coerce.number().int().min(min).max(max).nullable().default(null);
@@ -16,8 +17,8 @@ export const voucherInput = z.object({
   durationMinutes: z.coerce.number().int().min(5).max(525_600),
   maxUses: z.coerce.number().int().min(1).max(10_000).default(1),
   dataLimitMb: limit(1_048_576),
-  downKbps: limit(10_000_000, 64),
-  upKbps: limit(10_000_000, 64),
+  downKbps: limit(100_000, 64),
+  upKbps: limit(100_000, 64),
   validUntil: z.coerce.date().nullable().default(null),
 });
 
@@ -54,7 +55,9 @@ export async function voucherRoutes(app: FastifyInstance) {
       .returning();
     if (!row) throw notFound();
     await audit(req, 'voucher.revoked', { code: formatCode(row.code) }, tenantId);
-    return { ok: true };
+    // Guests still online with this voucher lose access now instead of when their time runs out
+    const ended = await endGuestAccess(tenantId, eq(schema.guestSessions.voucherId, row.id));
+    return { ok: true, ended };
   });
 
   app.delete<{ Params: { id: string } }>('/api/vouchers/:id', async (req) => {

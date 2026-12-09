@@ -1,6 +1,6 @@
 {
   "name": "@captive-portal/web",
-  "version": "1.0.1-beta.4",
+  "version": "1.0.1-beta.6",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -23,7 +23,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^17.1.0",
-    "react-router": "^8.5.0",
+    "react-router": "^8.5.4",
     "sonner": "^2.0.8"
   },
   "devDependencies": {
@@ -33,6 +33,6 @@
     "@vitejs/plugin-react": "^6.1.2",
     "tailwindcss": "^4.3.3",
     "typescript": "5.9",
-    "vite": "^8.3.4"
+    "vite": "^8.4.2"
   }
 }

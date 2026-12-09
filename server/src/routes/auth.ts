@@ -1,9 +1,9 @@
-import { and, count, eq, gt, or, sql } from 'drizzle-orm';
+import { and, count, eq, gt, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { db, schema } from '../db/index.js';
-import { accountSuspended, audit, createSession, destroySession, passwordChangeRequired, publicUser, requireUser, secureCookies } from '../lib/auth.js';
-import { hashPassword, verifyPassword } from '../lib/crypto.js';
+import { accountSuspended, audit, createSession, destroySession, passwordChangeRequired, publicUser, requireUser, secureCookies, SESSION_COOKIE } from '../lib/auth.js';
+import { hashPassword, sha256, verifyPassword } from '../lib/crypto.js';
 import { badRequest, unauthorized } from '../lib/errors.js';
 import { buildEntraLogin, completeEntraLogin, entraConfig } from '../services/entra.js';
 import { adminBaseUrl, getSettings } from '../services/settings.js';
@@ -27,6 +27,11 @@ import { isLocale, requestLocale } from '../i18n/index.js';
 const password = z.string().min(10, 'errors.passwordTooShort').max(200);
 const FLOW_COOKIE = 'cp_entra_flow';
 const loginLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+// Code and password checks on a signed-in account: a stolen session cannot guess its way to new recovery codes
+const codeLimit = { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } };
+// Verified when the e-mail address is unknown, so the answer takes as long as for a real account
+let dummyHash: Promise<string> | null = null;
+const dummyVerify = (password: string) => (dummyHash ??= hashPassword('not-a-real-password-0000')).then((h) => verifyPassword(h, password)).then(() => false);
 
 export async function authRoutes(app: FastifyInstance) {
   app.get('/api/auth/state', async (req) => {
@@ -70,7 +75,7 @@ export async function authRoutes(app: FastifyInstance) {
     const body = z.object({ email: z.string(), password: z.string() }).parse(req.body);
     const sso = await getSettings('sso');
     const user = await db.query.users.findFirst({ where: eq(schema.users.email, body.email.toLowerCase().trim()) });
-    const ok = user?.passwordHash ? await verifyPassword(user.passwordHash, body.password) : false;
+    const ok = user?.passwordHash ? await verifyPassword(user.passwordHash, body.password) : await dummyVerify(body.password);
     if (!user || !ok || !user.isActive) throw unauthorized('errors.badCredentials');
     if (sso.entraEnabled && !sso.allowLocalLogin && user.role !== 'superadmin') {
       throw unauthorized('errors.useMicrosoft');
@@ -124,7 +129,7 @@ export async function authRoutes(app: FastifyInstance) {
     return beginSetup(user);
   });
 
-  app.post('/api/auth/2fa/enable', async (req) => {
+  app.post('/api/auth/2fa/enable', codeLimit, async (req) => {
     const user = requireUser(req);
     const { code } = z.object({ code: z.string().trim().min(6).max(10) }).parse(req.body);
     const codes = await finishSetup(user, code);
@@ -133,7 +138,7 @@ export async function authRoutes(app: FastifyInstance) {
     return { recoveryCodes: codes };
   });
 
-  app.post('/api/auth/2fa/disable', async (req) => {
+  app.post('/api/auth/2fa/disable', codeLimit, async (req) => {
     const user = requireUser(req);
     const { code } = z.object({ code: z.string().trim().min(6).max(20) }).parse(req.body);
     if (await twoFactorRequired(user)) throw badRequest('errors.twoFactorRequiredPolicy');
@@ -143,7 +148,7 @@ export async function authRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post('/api/auth/2fa/recovery-codes', async (req) => {
+  app.post('/api/auth/2fa/recovery-codes', codeLimit, async (req) => {
     const user = requireUser(req);
     const { code } = z.object({ code: z.string().trim().min(6).max(20) }).parse(req.body);
     if (!(await verifyUserCode(user, code))) throw badRequest('errors.twoFactorCode');
@@ -170,7 +175,7 @@ export async function authRoutes(app: FastifyInstance) {
     return { ok: true, locale };
   });
 
-  app.post('/api/auth/password', async (req) => {
+  app.post('/api/auth/password', codeLimit, async (req) => {
     const user = requireUser(req);
     const body = z.object({ current: z.string().optional(), password }).parse(req.body);
     // Right after signing in with a generated password, that password does not need to be typed again
@@ -180,6 +185,9 @@ export async function authRoutes(app: FastifyInstance) {
     }
     if (user.passwordHash && (await verifyPassword(user.passwordHash, body.password))) throw badRequest('errors.samePassword');
     await db.update(schema.users).set({ passwordHash: await hashPassword(body.password), mustChangePassword: false }).where(eq(schema.users.id, user.id));
+    // Other devices signed in with the old password are signed out; this one stays
+    const current = req.cookies[SESSION_COOKIE];
+    await db.delete(schema.sessions).where(and(eq(schema.sessions.userId, user.id), current ? ne(schema.sessions.id, sha256(current)) : undefined));
     await audit(req, 'auth.password_changed');
     return { ok: true };
   });
@@ -197,6 +205,8 @@ export async function authRoutes(app: FastifyInstance) {
     const user = await consumeToken(body.token);
     if (!user || !user.isActive) throw badRequest('errors.linkInvalid');
     await db.update(schema.users).set({ passwordHash: await hashPassword(body.password), mustChangePassword: false }).where(eq(schema.users.id, user.id));
+    // Whoever knew the old password is signed out everywhere
+    await db.delete(schema.sessions).where(eq(schema.sessions.userId, user.id));
     // A reset link proves the mailbox, not the phone: with 2FA the code is still needed
     if (user.totpEnabledAt) {
       req.user = user;

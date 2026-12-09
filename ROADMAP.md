@@ -99,6 +99,7 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
 - 🧪 **UniFi Fabric (1.0.1-beta.2)**: link consoles of a UniFi Fabric with one API key, several at once, with alerts for consoles that join the Fabric later.
 - 🧪 **Open source under the GNU AGPL v3 (1.0.1-beta.3)**: `LICENSE` file, license in all manifests and in the Info dialog with a link to the source code of the running version.
 - 🧪 **Ask for access (1.0.1-beta.4)**: guests ask to be let on and approvers you choose approve or reject by e-mail; approved devices are connected (and optionally remembered), rejected devices stay off until unblocked. Plus a Dockerfile and docker-compose.yml for testing in containers.
+- 🧪 **Security, speed and UniFi 11 check (1.0.1-beta.6)**: all dependency CVEs fixed, two root-escalation fixes in the update/restore scripts, ~30% less JavaScript on first load, new database indexes, speed limits capped at UniFi's 100 Mbit/s maximum, revoking a voucher or approval ends console access at once, guide updated for UniFi Network 11.x and UniFi OS Server.
 
 ## Later
 

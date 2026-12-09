@@ -15,7 +15,7 @@ export class UnifiError extends Error {
   constructor(
     message: string,
     public status?: number,
-    public reason?: 'notOwner',
+    public reason?: 'notOwner' | 'integrationOnly' | 'rateLimited',
   ) {
     super(message);
   }
@@ -43,6 +43,10 @@ export function targetFromConsole(c: Console): ConsoleTarget {
   return { connection: c.connection, hostId: c.hostId, baseUrl: c.baseUrl, verifyTls: c.verifyTls, apiKey: decrypt(c.apiKey) };
 }
 
+/**
+ * Only the Integration API is used. Since November 2026 the Site Manager connector refuses
+ * (403) every console path outside /proxy/{app}/integration/, so never add legacy-API fallbacks.
+ */
 function networkBase(t: ConsoleTarget) {
   if (t.connection === 'site_manager') {
     if (!t.hostId) throw new UnifiError('Missing Site Manager console id');
@@ -52,7 +56,20 @@ function networkBase(t: ConsoleTarget) {
   return `${t.baseUrl.replace(/\/$/, '')}/proxy/network/integration/v1`;
 }
 
-async function request<T>(url: string, apiKey: string, init: { method?: string; body?: unknown; insecure?: boolean } = {}): Promise<T> {
+/** Limits of AUTHORIZE_GUEST_ACCESS in the Integration API (Network 10.1 to 11.1 spec). */
+export const UNIFI_LIMITS = { timeLimitMinutes: 1_000_000, dataUsageLimitMBytes: 1_048_576, rateLimitKbps: { min: 2, max: 100_000 } } as const;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Seconds from a Retry-After header (seconds or HTTP date), capped so a guest is not kept waiting. */
+export function retryAfterMs(header: string | null, capMs = 10_000) {
+  if (!header) return 1_000;
+  const secs = Number(header);
+  const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(header) - Date.now();
+  return Math.min(Math.max(Number.isFinite(ms) ? ms : 1_000, 250), capMs);
+}
+
+async function request<T>(url: string, apiKey: string, init: { method?: string; body?: unknown; insecure?: boolean } = {}, attempt = 0): Promise<T> {
   let res: Awaited<ReturnType<typeof fetch>>;
   try {
     res = await fetch(url, {
@@ -64,18 +81,33 @@ async function request<T>(url: string, apiKey: string, init: { method?: string; 
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(15_000),
+      // Network releases before 11.1 could stall Integration API calls for up to ~40 s
+      signal: AbortSignal.timeout(30_000),
       dispatcher: init.insecure ? insecureAgent : undefined,
     });
   } catch (err) {
     throw new UnifiError(`Console unreachable: ${(err as Error).cause ? String((err as Error & { cause: Error }).cause.message) : (err as Error).message}`);
   }
   const text = await res.text();
-  const body = text ? (JSON.parse(text) as unknown) : null;
+  let body: unknown = null;
+  try {
+    body = text ? (JSON.parse(text) as unknown) : null;
+  } catch {
+    body = { message: text.slice(0, 200) };
+  }
   if (!res.ok) {
+    // Site Manager and consoles rate-limit; honour Retry-After once before giving up
+    if (res.status === 429) {
+      if (attempt === 0) {
+        await sleep(retryAfterMs(res.headers.get('retry-after')));
+        return request<T>(url, apiKey, init, 1);
+      }
+      throw new UnifiError('UniFi API rate limit reached, try again shortly', 429, 'rateLimited');
+    }
     const msg = (body as { message?: string } | null)?.message ?? res.statusText;
     // A key of an invited admin (not the owner or the Fabric's organisation) is refused per console
     if (res.status === 403 && /owner/i.test(msg)) throw new UnifiError(`API key is not from the console owner (${msg})`, 403, 'notOwner');
+    if (res.status === 403 && /integration/i.test(msg)) throw new UnifiError(`Site Manager only allows the Integration API (${msg})`, 403, 'integrationOnly');
     if (res.status === 401 || res.status === 403) throw new UnifiError(`API key rejected (${res.status})`, res.status);
     throw new UnifiError(`UniFi API ${res.status}: ${msg}`, res.status);
   }
@@ -137,12 +169,28 @@ export async function findClient(t: ConsoleTarget, siteId: string, mac: string):
   return clients.find((c) => c.macAddress && normalizeMac(c.macAddress) === wanted) ?? null;
 }
 
-export async function authorizeGuest(t: ConsoleTarget, siteId: string, clientId: string, limits: GuestLimits) {
+const clamp = (v: number, min: number, max: number) => Math.min(Math.max(Math.round(v), min), max);
+
+/** The request body for AUTHORIZE_GUEST_ACCESS; values outside UniFi's limits are clamped so the guest still gets in. */
+export function guestAccessBody(limits: GuestLimits) {
   const body: Record<string, unknown> = { action: 'AUTHORIZE_GUEST_ACCESS' };
-  if (limits.timeLimitMinutes) body.timeLimitMinutes = limits.timeLimitMinutes;
-  if (limits.dataLimitMb) body.dataUsageLimitMBytes = limits.dataLimitMb;
+  const r = UNIFI_LIMITS.rateLimitKbps;
+  if (limits.timeLimitMinutes) body.timeLimitMinutes = clamp(limits.timeLimitMinutes, 1, UNIFI_LIMITS.timeLimitMinutes);
+  if (limits.dataLimitMb) body.dataUsageLimitMBytes = clamp(limits.dataLimitMb, 1, UNIFI_LIMITS.dataUsageLimitMBytes);
   // rx/tx are seen from the client: rx = download, tx = upload
-  if (limits.downKbps) body.rxRateLimitKbps = limits.downKbps;
-  if (limits.upKbps) body.txRateLimitKbps = limits.upKbps;
-  return call<unknown>(t, `/sites/${encodeURIComponent(siteId)}/clients/${encodeURIComponent(clientId)}/actions`, { method: 'POST', body });
+  if (limits.downKbps) body.rxRateLimitKbps = clamp(limits.downKbps, r.min, r.max);
+  if (limits.upKbps) body.txRateLimitKbps = clamp(limits.upKbps, r.min, r.max);
+  return body;
+}
+
+export async function authorizeGuest(t: ConsoleTarget, siteId: string, clientId: string, limits: GuestLimits) {
+  return call<unknown>(t, `/sites/${encodeURIComponent(siteId)}/clients/${encodeURIComponent(clientId)}/actions`, { method: 'POST', body: guestAccessBody(limits) });
+}
+
+/** Ends a guest's access on the console right away (Network 10.1+; 11.1 also applies it to offline guests). */
+export async function unauthorizeGuest(t: ConsoleTarget, siteId: string, clientId: string) {
+  return call<unknown>(t, `/sites/${encodeURIComponent(siteId)}/clients/${encodeURIComponent(clientId)}/actions`, {
+    method: 'POST',
+    body: { action: 'UNAUTHORIZE_GUEST_ACCESS' },
+  });
 }

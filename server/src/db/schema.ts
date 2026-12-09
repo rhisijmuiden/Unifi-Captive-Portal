@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { Manifest, Schedule } from '../services/backup/format.js';
 import type { MailDesign } from '../shared/mailDesign.js';
@@ -84,29 +85,37 @@ export const users = pgTable(
   (t) => [index('users_tenant_idx').on(t.tenantId), index('users_reseller_idx').on(t.resellerId)],
 );
 
-export const sessions = pgTable('sessions', {
-  // sha256 of the cookie token; the raw token is never stored
-  id: text('id').primaryKey(),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  // How the user signed in; Microsoft sign-ins rely on Entra's own multi-factor authentication
-  method: text('method').$type<'password' | 'entra'>().notNull().default('password'),
-  ip: text('ip'),
-  userAgent: text('user_agent'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const sessions = pgTable(
+  'sessions',
+  {
+    // sha256 of the cookie token; the raw token is never stored
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    // How the user signed in; Microsoft sign-ins rely on Entra's own multi-factor authentication
+    method: text('method').$type<'password' | 'entra'>().notNull().default('password'),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId), index('sessions_expires_idx').on(t.expiresAt)],
+);
 
-export const userTokens = pgTable('user_tokens', {
-  id: text('id').primaryKey(),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  purpose: tokenPurpose('purpose').notNull(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  usedAt: timestamp('used_at', { withTimezone: true }),
-});
+export const userTokens = pgTable(
+  'user_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    purpose: tokenPurpose('purpose').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+  },
+  (t) => [index('user_tokens_user_idx').on(t.userId)],
+);
 
 export const settings = pgTable('settings', {
   key: text('key').primaryKey(),
@@ -147,45 +156,53 @@ export type FabricHost = { id: string; name: string; model: string | null; versi
  * A UniFi Fabric (or Site Manager organisation): one API key that reaches many consoles.
  * Its consoles get a copy of the key, so replacing it here replaces it for all of them.
  */
-export const unifiFabrics = pgTable('unifi_fabrics', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  apiKey: text('api_key').notNull(),
-  status: healthStatus('status').notNull().default('unknown'),
-  lastError: text('last_error'),
-  lastCheckAt: timestamp('last_check_at', { withTimezone: true }),
-  // The consoles the key reached at the last check
-  hosts: jsonb('hosts').$type<FabricHost[]>().notNull().default([]),
-  // Every console id ever seen, so only consoles that join the Fabric later are reported as new
-  knownHostIds: jsonb('known_host_ids').$type<string[]>().notNull().default([]),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const unifiFabrics = pgTable(
+  'unifi_fabrics',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    apiKey: text('api_key').notNull(),
+    status: healthStatus('status').notNull().default('unknown'),
+    lastError: text('last_error'),
+    lastCheckAt: timestamp('last_check_at', { withTimezone: true }),
+    // The consoles the key reached at the last check
+    hosts: jsonb('hosts').$type<FabricHost[]>().notNull().default([]),
+    // Every console id ever seen, so only consoles that join the Fabric later are reported as new
+    knownHostIds: jsonb('known_host_ids').$type<string[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('unifi_fabrics_tenant_idx').on(t.tenantId)],
+);
 
-export const consoles = pgTable('consoles', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  connection: consoleConnection('connection').notNull(),
-  // Site Manager host id (connection = site_manager)
-  hostId: text('host_id'),
-  // Set when the console was linked through a Fabric; the key then comes from the Fabric
-  fabricId: uuid('fabric_id').references(() => unifiFabrics.id, { onDelete: 'cascade' }),
-  // https://<console-address> (connection = direct)
-  baseUrl: text('base_url'),
-  apiKey: text('api_key').notNull(),
-  verifyTls: boolean('verify_tls').notNull().default(true),
-  status: healthStatus('status').notNull().default('unknown'),
-  lastError: text('last_error'),
-  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
-  // First failed check of the current outage; cleared when the console answers again
-  offlineSince: timestamp('offline_since', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const consoles = pgTable(
+  'consoles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    connection: consoleConnection('connection').notNull(),
+    // Site Manager host id (connection = site_manager)
+    hostId: text('host_id'),
+    // Set when the console was linked through a Fabric; the key then comes from the Fabric
+    fabricId: uuid('fabric_id').references(() => unifiFabrics.id, { onDelete: 'cascade' }),
+    // https://<console-address> (connection = direct)
+    baseUrl: text('base_url'),
+    apiKey: text('api_key').notNull(),
+    verifyTls: boolean('verify_tls').notNull().default(true),
+    status: healthStatus('status').notNull().default('unknown'),
+    lastError: text('last_error'),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    // First failed check of the current outage; cleared when the console answers again
+    offlineSince: timestamp('offline_since', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('consoles_tenant_idx').on(t.tenantId), index('consoles_fabric_idx').on(t.fabricId)],
+);
 
 export const consoleSites = pgTable(
   'console_sites',
@@ -203,38 +220,46 @@ export const consoleSites = pgTable(
     displayName: text('display_name').notNull(),
     enabled: boolean('enabled').notNull().default(true),
   },
-  (t) => [uniqueIndex('console_sites_unique').on(t.consoleId, t.unifiSiteId), index('console_sites_name_idx').on(t.siteName)],
+  (t) => [uniqueIndex('console_sites_unique').on(t.consoleId, t.unifiSiteId), index('console_sites_name_idx').on(t.siteName), index('console_sites_tenant_idx').on(t.tenantId)],
 );
 
-export const consoleDevices = pgTable('console_devices', {
-  // Lower-case MAC with colons; access points identify the customer when a guest is redirected
-  mac: text('mac').primaryKey(),
-  consoleSiteId: uuid('console_site_id')
-    .notNull()
-    .references(() => consoleSites.id, { onDelete: 'cascade' }),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  name: text('name'),
-  model: text('model'),
-  // State reported by UniFi (ONLINE, OFFLINE, UPDATING, …)
-  state: text('state'),
-  offlineSince: timestamp('offline_since', { withTimezone: true }),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const consoleDevices = pgTable(
+  'console_devices',
+  {
+    // Lower-case MAC with colons; access points identify the customer when a guest is redirected
+    mac: text('mac').primaryKey(),
+    consoleSiteId: uuid('console_site_id')
+      .notNull()
+      .references(() => consoleSites.id, { onDelete: 'cascade' }),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: text('name'),
+    model: text('model'),
+    // State reported by UniFi (ONLINE, OFFLINE, UPDATING, …)
+    state: text('state'),
+    offlineSince: timestamp('offline_since', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('console_devices_site_idx').on(t.consoleSiteId), index('console_devices_tenant_idx').on(t.tenantId)],
+);
 
-export const hostnames = pgTable('hostnames', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  hostname: text('hostname').notNull().unique(),
-  status: hostnameStatus('status').notNull().default('pending'),
-  lastError: text('last_error'),
-  lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
-  activatedAt: timestamp('activated_at', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const hostnames = pgTable(
+  'hostnames',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    hostname: text('hostname').notNull().unique(),
+    status: hostnameStatus('status').notNull().default('pending'),
+    lastError: text('last_error'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('hostnames_tenant_idx').on(t.tenantId), index('hostnames_status_idx').on(t.status)],
+);
 
 export type PortalAuth = {
   methods: LoginMethod[];
@@ -322,6 +347,9 @@ export const guestSessions = pgTable(
     // Platform statistics look across all customers by sign-in time
     index('guest_sessions_authorized_at_idx').on(t.authorizedAt),
     index('guest_sessions_hotel_idx').on(t.hotelStayId),
+    index('guest_sessions_site_idx').on(t.consoleSiteId),
+    // Guests online now (live view, dashboard): only authorized sessions are ever looked up by expiry
+    index('guest_sessions_online_idx').on(t.tenantId, t.accessUntil).where(sql`${t.status} = 'authorized'`),
   ],
 );
 
@@ -335,15 +363,19 @@ export type GuestSession = typeof guestSessions.$inferSelect;
 // ── Step 3: editor media, vouchers, payments, notifications, mail templates ──
 
 /** Images for portals and e-mails, stored in the database so backups include them. */
-export const media = pgTable('media', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  // null = platform (e.g. images in platform e-mail templates)
-  tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
-  mime: text('mime').notNull(),
-  size: integer('size').notNull(),
-  data: bytea('data').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const media = pgTable(
+  'media',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // null = platform (e.g. images in platform e-mail templates)
+    tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    data: bytea('data').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('media_tenant_idx').on(t.tenantId)],
+);
 
 export const vouchers = pgTable(
   'vouchers',
@@ -374,21 +406,25 @@ export const vouchers = pgTable(
 export const paymentProvider = pgEnum('payment_provider', ['mollie', 'stripe']);
 export const paymentStatus = pgEnum('payment_status', ['open', 'paid', 'failed', 'canceled', 'expired']);
 
-export const paymentPackages = pgTable('payment_packages', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  name: jsonb('name').$type<Record<string, string>>().notNull().default({}),
-  priceCents: integer('price_cents').notNull(),
-  durationMinutes: integer('duration_minutes').notNull(),
-  dataLimitMb: integer('data_limit_mb'),
-  downKbps: integer('down_kbps'),
-  upKbps: integer('up_kbps'),
-  active: boolean('active').notNull().default(true),
-  sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const paymentPackages = pgTable(
+  'payment_packages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: jsonb('name').$type<Record<string, string>>().notNull().default({}),
+    priceCents: integer('price_cents').notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    dataLimitMb: integer('data_limit_mb'),
+    downKbps: integer('down_kbps'),
+    upKbps: integer('up_kbps'),
+    active: boolean('active').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('payment_packages_tenant_idx').on(t.tenantId, t.sortOrder)],
+);
 
 export const payments = pgTable(
   'payments',
@@ -413,7 +449,12 @@ export const payments = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     paidAt: timestamp('paid_at', { withTimezone: true }),
   },
-  (t) => [index('payments_tenant_idx').on(t.tenantId, t.createdAt), index('payments_ref_idx').on(t.provider, t.providerRef)],
+  (t) => [
+    index('payments_tenant_idx').on(t.tenantId, t.createdAt),
+    index('payments_ref_idx').on(t.provider, t.providerRef),
+    // The payment poll looks for recent open payments every minute
+    index('payments_status_idx').on(t.status, t.createdAt),
+  ],
 );
 
 /** Settings per customer (payments, notifications), like `settings` for the platform. */

@@ -4,6 +4,36 @@
 
 All notable changes per version. Versions follow [Semantic Versioning](https://semver.org/); test versions carry a suffix such as `-beta.1`.
 
+## [1.0.1-beta.6] - 2026-12-09 (test channel)
+
+Security and speed check, and adjustments for the latest UniFi Network releases (10.x, 11.0, 11.1).
+
+### Security
+
+- All dependencies updated; `npm audit` reports no known vulnerabilities (react-router 8.5.4, basic-ftp 6.2.6, nodemailer 10.6, fastify 5.12.8, undici 7.30.5, openid-client 6.9.1 and others).
+- The updater and the restore script no longer write as root into folders the app can change, so a compromised app account cannot use symlinks to become root.
+- Changing your password signs out your other sessions; a password reset signs out all of them.
+- Rate limits on 2FA set-up, 2FA disable, recovery codes and password change.
+- Sign-in takes the same time for unknown e-mail addresses (no account guessing by timing).
+- Hotel (Mews) platform URL must be a mews.com address; webhooks refuse IPv4-compatible IPv6 addresses.
+- Tokens and sign-in codes are removed from request logs; CSV exports guard against formulas starting with a tab or CR.
+
+### Speed
+
+- The admin panel loads about 30% less JavaScript on first open; pages load when first opened, and the framework code is cached separately across releases.
+- Hashed assets are cached by the browser for a year; `index.html` is always fresh.
+- Guest pages: customer settings are cached briefly and independent lookups run in parallel.
+- 16 new database indexes for the background jobs and the live/guest pages; console device sync writes per site in one go.
+- Hostname, Fabric and payment checks run up to 4 at a time instead of one by one.
+
+### UniFi
+
+- Speed limits are capped at UniFi's maximum of 100,000 kbit/s per guest (higher values were refused by UniFi, so the guest got no access); existing settings are lowered automatically when a guest connects. Time and data limits are kept within UniFi's limits too.
+- **Revoking a voucher or an approval now ends access on the console right away** instead of when the guest's time runs out.
+- UniFi API calls wait up to 30 s (older Network versions could stall), retry once when UniFi rate-limits, and show clear messages for rate limits and for Site Manager's "Integration API only" rule.
+- A warning is logged when guests arrive with an encrypted URL.
+- UniFi guide: Network 11 requirements (UniFi OS 6, no USG / legacy server), UniFi OS Server on port 11443, Express 7, *Encrypted URL* and *Secure Portal* off, full-control API key, Fabric Orchestration Engine.
+
 ## [1.0.1-beta.4] - 2026-11-05 (test channel)
 
 Ask for access: guests request to be let on, people you choose approve or reject by e-mail.

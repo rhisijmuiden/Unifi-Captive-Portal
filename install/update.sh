@@ -43,13 +43,15 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# Writes stdin to a file in a folder the app can write to, as the app user: root never follows
+# a link the app may have put there (e.g. status.json.tmp -> /etc/shadow)
+write_as_app() { sudo -u "$APP_USER" sh -c 'cat >"$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"' _ "$1"; }
+
 status() { # state code message — the web interface translates the code, the message is the English fallback
   local log_tail=""
   [[ -f "$LOG" ]] && log_tail="$(tail -n 25 "$LOG")"
   jq -n --arg state "$1" --arg code "$2" --arg message "$3" --arg version "$VERSION" --arg log "$log_tail" --arg at "$(date -Iseconds)" \
-    '{state:$state, code:$code, message:$message, version:$version, log:$log, updatedAt:$at}' >"$STATUS.tmp"
-  chown "$APP_USER:$APP_USER" "$STATUS.tmp"
-  mv "$STATUS.tmp" "$STATUS"
+    '{state:$state, code:$code, message:$message, version:$version, log:$log, updatedAt:$at}' | write_as_app "$STATUS"
 }
 
 if $FROM_REQUEST; then
@@ -90,11 +92,10 @@ BACKUP="$DATA_DIR/backups/pre-update-${CURRENT}-$(date +%Y%m%d-%H%M%S).sql.gz"
 # Only the database URL: exporting the whole file would set NODE_ENV=production,
 # which makes npm ci skip the build tools (vite, typescript)
 DATABASE_URL="$(grep '^DATABASE_URL=' "$ENV_FILE" | cut -d= -f2-)"
-if ! pg_dump "$DATABASE_URL" | gzip >"$BACKUP"; then
+if ! pg_dump "$DATABASE_URL" | gzip | write_as_app "$BACKUP"; then
   status failed backupFailed "Database backup failed, update aborted"
   exit 1
 fi
-chown "$APP_USER:$APP_USER" "$BACKUP"
 echo "Database backup: $BACKUP"
 
 if $SYSTEM; then

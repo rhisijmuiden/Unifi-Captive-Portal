@@ -98,3 +98,23 @@ test('authorizing a guest sends the limits in UniFi terms', async () => {
   assert.equal(call.method, 'POST');
   assert.deepEqual(call.body, { action: 'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes: 60, dataUsageLimitMBytes: 500, rxRateLimitKbps: 10000, txRateLimitKbps: 2000 });
 });
+
+test('guest limits are clamped to what the UniFi Integration API accepts', async () => {
+  const { guestAccessBody } = await import('../src/services/unifi.js');
+  assert.deepEqual(guestAccessBody({ timeLimitMinutes: 2_000_000, dataLimitMb: 5_000_000, downKbps: 1_000_000, upKbps: 1 }), {
+    action: 'AUTHORIZE_GUEST_ACCESS',
+    timeLimitMinutes: 1_000_000,
+    dataUsageLimitMBytes: 1_048_576,
+    rxRateLimitKbps: 100_000,
+    txRateLimitKbps: 2,
+  });
+  assert.deepEqual(guestAccessBody({ timeLimitMinutes: 60, dataLimitMb: null, downKbps: null, upKbps: null }), { action: 'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes: 60 });
+});
+
+test('Retry-After is honoured but capped', async () => {
+  const { retryAfterMs } = await import('../src/services/unifi.js');
+  assert.equal(retryAfterMs('3'), 3000);
+  assert.equal(retryAfterMs('600'), 10_000);
+  assert.equal(retryAfterMs(null), 1000);
+  assert.equal(retryAfterMs('garbage'), 1000);
+});

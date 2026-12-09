@@ -60,7 +60,7 @@ export function statsCsv(s: PlatformStats, ctx: ReportContext) {
   const sep = ctx.locale === 'nl' ? ';' : ',';
   const cell = (v: string | number | null) => {
     const text = v === null ? '' : String(v);
-    return /[",;\n\r]/.test(text) || /^[=+\-@]/.test(text) ? `"${text.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : text;
+    return /[",;\n\r]/.test(text) || /^[=+\-@\t\r]/.test(text) ? `"${text.replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"` : text;
   };
   const lines: string[] = [];
   const row = (...cells: (string | number | null)[]) => lines.push(cells.map(cell).join(sep));

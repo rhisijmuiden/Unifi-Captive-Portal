@@ -1,10 +1,10 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt, type SQL } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { defaultPortalAuth, type GuestSession, type PortalSettings } from '../db/schema.js';
 import type { PortalDesign } from '../shared/portalDesign.js';
 import { defaultDesign } from '../shared/portalTemplates.js';
 import { randomToken } from '../lib/crypto.js';
-import { authorizeGuest, findClient, normalizeMac, targetFromConsole, UnifiError, type GuestLimits } from './unifi.js';
+import { authorizeGuest, findClient, unauthorizeGuest, normalizeMac, targetFromConsole, UnifiError, type GuestLimits } from './unifi.js';
 import { recordContact } from './marketing.js';
 import { emit } from './webhooks.js';
 
@@ -149,4 +149,37 @@ export async function authorizeSession(s: GuestSession, opts: AuthorizeOptions =
     if (!opts.temporary) await db.update(schema.guestSessions).set({ status: 'failed', error: message }).where(eq(schema.guestSessions.id, s.id));
     return { ok: false as const, error: message };
   }
+}
+
+/**
+ * Ends console access right away for the authorized guests that match (a revoked voucher or
+ * approval). Best effort: a device that is gone from the network is simply marked as ended.
+ */
+export async function endGuestAccess(tenantId: string, match: SQL) {
+  const g = schema.guestSessions;
+  const now = new Date();
+  const sessions = await db
+    .select()
+    .from(g)
+    .where(and(eq(g.tenantId, tenantId), eq(g.status, 'authorized'), gt(g.accessUntil, now), match))
+    .limit(200);
+  let ended = 0;
+  for (const s of sessions) {
+    try {
+      if (s.consoleSiteId) {
+        const site = await db.query.consoleSites.findFirst({ where: eq(schema.consoleSites.id, s.consoleSiteId) });
+        const c = site && (await db.query.consoles.findFirst({ where: eq(schema.consoles.id, site.consoleId) }));
+        if (site && c) {
+          const target = targetFromConsole(c);
+          const client = await findClient(target, site.unifiSiteId, s.clientMac);
+          if (client) await unauthorizeGuest(target, site.unifiSiteId, client.id);
+        }
+      }
+    } catch {
+      // The session still ends below; the console's own time limit is the fallback
+    }
+    await db.update(g).set({ accessUntil: now }).where(eq(g.id, s.id));
+    ended++;
+  }
+  return ended;
 }

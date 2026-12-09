@@ -20,7 +20,7 @@ Het platform bereikt je console op een van drie manieren:
 
 ## Ondersteunde consoles
 
-Alle UniFi OS consoles met UniFi Network 9.1 of nieuwer werken op dezelfde manier:
+Alle UniFi OS consoles met UniFi Network 9.1 of nieuwer werken op dezelfde manier. We raden **UniFi Network 11.0.97 of nieuwer** aan: die versie lost trage gastautorisatie via de API op, en vouchers die succes meldden zonder internettoegang. Network 11.1 beëindigt bovendien meteen de toegang van offline gasten als je een voucher of goedkeuring intrekt.
 
 | Console | Opmerkingen |
 | --- | --- |
@@ -29,7 +29,10 @@ Alle UniFi OS consoles met UniFi Network 9.1 of nieuwer werken op dezelfde manie
 | Dream Router (UDR, UDR7) | Site Manager of rechtstreeks |
 | Cloud Gateway Fiber / Enterprise (UCG-Fiber, EFG) | Site Manager of rechtstreeks |
 | Cloud Key Gen2 / Gen2 Plus (UCK-G2) | Site Manager of rechtstreeks |
-| UniFi OS Server / zelf gehoste UniFi Network-applicatie | Rechtstreeks (Site Manager alleen als de server aan je UI-account gekoppeld is) |
+| Cloud Gateway Max, Express 7 (UX7) | Site Manager of rechtstreeks. UX7: gebruik Network 10.5 of nieuwer (eerdere versies openden het captive portal op gastnetwerken soms niet) |
+| UniFi OS Server | Rechtstreeks op poort **11443** (`https://<server>:11443`), of Site Manager als de server aan je UI-account gekoppeld is |
+
+> **Network 11.0 en nieuwer** vereisen UniFi OS 6.0+ en draaien niet meer op de oude *UniFi Network Application Server* (de zelf gehoste installatie zonder UniFi OS) of met een USG. Stap eerst over op **UniFi OS Server**. Klik na de upgrade op de vernieuwknop op de consolekaart, zodat het platform de sites opnieuw inleest.
 
 Je ziet de versies onder **UniFi OS → Instellingen → Control Plane → Updates** en in de Network-applicatie onder **Instellingen → Systeem**. Werk eerst bij als ze ouder zijn.
 
@@ -45,8 +48,8 @@ Je ziet de versies onder **UniFi OS → Instellingen → Control Plane → Updat
 
 1. Open de UniFi Network-applicatie op de console (`https://<adres-console>`).
 2. Ga naar **Instellingen → Control Plane → Integraties**.
-3. Maak een API-sleutel aan met de naam `Captive Portal` en kopieer hem.
-4. Zorg dat het platform `https://<adres-console>` kan bereiken (poort 443). Via internet betekent dat meestal een VPN, of een port forward die alleen het IP-adres van het platform toelaat.
+3. Maak een API-sleutel aan met de naam `Captive Portal`, geef hem **volledige rechten** (een alleen-lezen sleutel koppelt wel, maar kan gasten niet doorlaten) en kopieer hem.
+4. Zorg dat het platform `https://<adres-console>` kan bereiken (poort 443, of 11443 voor UniFi OS Server). Via internet betekent dat meestal een VPN, of een port forward die alleen het IP-adres van het platform toelaat.
 
 ## Stap 2: Koppel de console in het platform
 
@@ -88,6 +91,7 @@ De Fabric krijgt een eigen kaart op de pagina **UniFi-consoles**:
 Een Fabric kan via **Canvas** instellingen afdwingen op zijn sites (bijvoorbeeld hetzelfde wifi-netwerk op elke site). Instellingen die Canvas beheert, kun je niet meer wijzigen in de Network-applicatie van een site.
 
 - Wordt de gastenwifi door Canvas beheerd, zet dan **Hotspot** voor dat netwerk aan in de Fabric.
+- Sinds Network 11.1 kan de **Orchestration Engine** van de Fabric de hotspotinstellingen ook naar alle sites pushen. Controleer daarna of elke site de *External portal server* en pre-authorization uit stap 3 hieronder heeft; zo niet, stel ze per site in.
 - Stel het hotspotportaal (*External portal server*, pre-authorization) in zoals bij stap 3 hieronder, op elke site. Gebruik je een **Blueprint** voor nieuwe sites? Stel het dan in op de bronsite van de Blueprint, zodat nieuwe sites het meteen goed hebben.
 
 ## Stap 3: Stel het gastennetwerk in UniFi in
@@ -99,7 +103,9 @@ De menunamen verschillen per Network-versie een beetje; de stappen zijn hetzelfd
 3. Open **Hotspot Manager** (of **Insights → Hotspot**) en kies de portalinstellingen:
    - **Authenticatie**: *External Portal Server*.
    - **External portal server**: het adres op de pagina **UniFi-consoles** onder *External portal server* (het publieke IP-adres van het platform).
-   - **HTTPS-redirect**: uit. Gasten komen eerst via HTTP binnen; het platform stuurt ze door naar je HTTPS-hostnaam.
+   - **HTTPS-redirect** (*HTTPS Redirection Support*): uit. Gasten komen eerst via HTTP binnen; het platform stuurt ze door naar je HTTPS-hostnaam.
+   - **Encrypted URL**: uit. Het platform heeft het apparaat- en access-point-adres in de redirect nodig; met een versleutelde URL zien gasten *Deze pagina is verlopen*.
+   - **Secure Portal**: uit. Het platform levert het portaal zelf via HTTPS op je eigen hostnaam.
 4. Voeg onder **Pre-Authorization Allowances** (ook *Authorized access* of *Allowed hosts*) toe:
    - het IP-adres van het platform, en
    - je portal-hostnaam uit **Hostnamen & SSL**, bijvoorbeeld `gast.bedrijf.nl`.
@@ -120,6 +126,9 @@ De menunamen verschillen per Network-versie een beetje; de stappen zijn hetzelfd
 | *Verbinden is niet gelukt* | Open **Gasten**: de foutmelding staat bij het bezoek. *Device not found on the network* betekent dat de console het apparaat nog niet kende; probeer het na een paar seconden opnieuw. *API key rejected* betekent dat de sleutel is verwijderd of bij een ander account hoort. |
 | Het portal opent helemaal niet | Controleer of de external portal server het IP-adres van het platform is en of dat IP-adres in de pre-authorization allowances staat. |
 | Certificaatwaarschuwing op de telefoon | Je hostnaam heeft nog geen certificaat; zie [Hostnamen en SSL](hostnamen-ssl.md). |
+| Gasten zien steeds *Deze pagina is verlopen* | **Encrypted URL** staat aan in de hotspotportal-instellingen. Zet het uit (stap 3). |
+| Snelheidslimiet boven 100 Mbit/s wordt genegeerd | UniFi accepteert maximaal 100.000 kbit/s per gast; hogere waarden worden daarnaar verlaagd. |
+| *UniFi beperkt op dit moment het aantal verzoeken* | Site Manager of de console begrenst de API. Het platform probeert het één keer opnieuw; wacht een minuut en probeer het nog eens. |
 | *UniFi weigert de API-sleutel: die is niet aangemaakt door de eigenaar van de console* | De sleutel hoort bij een uitgenodigde beheerder. Maak hem aan als eigenaar van de console, of in de organisatie van je Fabric (zie [UniFi Fabric](#unifi-fabric)). |
 | Een console van de Fabric ontbreekt in de lijst | De sleutel heeft geen toegang tot die site, of de console zit in een andere Fabric. Pas de sitetoegang van de sleutel aan in unifi.ui.com; één sleutel geldt voor één Fabric. |
 | Status van de console *Fout* met *Console unreachable* | Rechtstreeks: het platform kan het adres van de console niet bereiken. Site Manager: de console is offline of niet gekoppeld aan het account van de API-sleutel. |

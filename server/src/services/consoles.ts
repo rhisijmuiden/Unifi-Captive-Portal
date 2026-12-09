@@ -1,4 +1,4 @@
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import type { Console } from '../db/schema.js';
 import { consoleRecovered, deviceRecovered } from './monitoring.js';
@@ -23,16 +23,35 @@ export async function syncConsole(c: Console) {
       const devices = (await listDevices(target, site.unifiSiteId)).filter((d) => d.macAddress);
       const macs = devices.map((d) => normalizeMac(d.macAddress));
       const known = new Map((await db.query.consoleDevices.findMany({ where: eq(schema.consoleDevices.consoleSiteId, site.id) })).map((d) => [d.mac, d]));
+      // One row per MAC (the last report wins, as with one upsert after another), written in a single statement
+      const rows = new Map<string, typeof schema.consoleDevices.$inferInsert>();
+      for (const d of devices) {
+        const mac = normalizeMac(d.macAddress);
+        const before = known.get(mac);
+        const offline = isOfflineState(d.state);
+        const offlineSince = offline ? (before?.offlineSince ?? now) : null;
+        if (!offline && before?.offlineSince) recovered.push({ mac, name: d.name ?? null, model: d.model ?? null, siteName: site.displayName, since: before.offlineSince });
+        if (offline && before && !before.offlineSince) wentDown.push({ mac, name: d.name ?? null });
+        rows.set(mac, { mac, consoleSiteId: site.id, tenantId: c.tenantId, name: d.name ?? null, model: d.model ?? null, state: d.state ?? null, offlineSince, updatedAt: now });
+      }
       await db.transaction(async (tx) => {
-        for (const d of devices) {
-          const mac = normalizeMac(d.macAddress);
-          const before = known.get(mac);
-          const offline = isOfflineState(d.state);
-          const offlineSince = offline ? (before?.offlineSince ?? now) : null;
-          if (!offline && before?.offlineSince) recovered.push({ mac, name: d.name ?? null, model: d.model ?? null, siteName: site.displayName, since: before.offlineSince });
-          if (offline && before && !before.offlineSince) wentDown.push({ mac, name: d.name ?? null });
-          const row = { mac, consoleSiteId: site.id, tenantId: c.tenantId, name: d.name ?? null, model: d.model ?? null, state: d.state ?? null, offlineSince, updatedAt: now };
-          await tx.insert(schema.consoleDevices).values(row).onConflictDoUpdate({ target: schema.consoleDevices.mac, set: row });
+        if (rows.size) {
+          const excluded = (col: string) => sql.raw(`excluded.${col}`);
+          await tx
+            .insert(schema.consoleDevices)
+            .values([...rows.values()])
+            .onConflictDoUpdate({
+              target: schema.consoleDevices.mac,
+              set: {
+                consoleSiteId: excluded('console_site_id'),
+                tenantId: excluded('tenant_id'),
+                name: excluded('name'),
+                model: excluded('model'),
+                state: excluded('state'),
+                offlineSince: excluded('offline_since'),
+                updatedAt: excluded('updated_at'),
+              },
+            });
         }
         await tx
           .delete(schema.consoleDevices)

@@ -129,10 +129,27 @@ type Definitions = typeof definitions;
 export type TenantSettingsKey = keyof Definitions;
 export type TenantSettingsValue<K extends TenantSettingsKey> = z.infer<Definitions[K]['schema']>;
 
-async function readRaw(tenantId: string, key: TenantSettingsKey): Promise<Record<string, unknown>> {
+async function readRawUncached(tenantId: string, key: TenantSettingsKey): Promise<Record<string, unknown>> {
   const row = await db.query.tenantSettings.findFirst({ where: and(eq(schema.tenantSettings.tenantId, tenantId), eq(schema.tenantSettings.key, key)) });
   return (row?.value as Record<string, unknown>) ?? {};
 }
+
+/**
+ * The guest portal reads several of these on every page view; a short cache saves the round trips.
+ * Saving through saveTenantSettings clears the entry at once, so the admin never sees a stale value.
+ */
+const RAW_TTL = 15_000;
+const rawCache = new Map<string, { value: Record<string, unknown>; at: number }>();
+async function readRaw(tenantId: string, key: TenantSettingsKey): Promise<Record<string, unknown>> {
+  const cacheKey = `${tenantId}:${key}`;
+  const hit = rawCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < RAW_TTL) return hit.value;
+  const value = Object.freeze(await readRawUncached(tenantId, key)) as Record<string, unknown>;
+  rawCache.set(cacheKey, { value, at: Date.now() });
+  return value;
+}
+
+export const clearTenantSettingsCache = () => rawCache.clear();
 
 export async function getTenantSettings<K extends TenantSettingsKey>(tenantId: string, key: K): Promise<TenantSettingsValue<K>> {
   const raw = { ...(await readRaw(tenantId, key)) };
@@ -152,7 +169,7 @@ export async function getPublicTenantSettings(tenantId: string, key: TenantSetti
 
 /** Empty secret fields keep the stored value; null clears it. */
 export async function saveTenantSettings(tenantId: string, key: TenantSettingsKey, input: Record<string, unknown>) {
-  const current = await readRaw(tenantId, key);
+  const current = await readRawUncached(tenantId, key);
   const secrets = definitions[key].secrets as readonly string[];
   const plain = Object.fromEntries(Object.entries(input).filter(([k]) => !secrets.includes(k)));
   const parsed = definitions[key].schema.parse({ ...current, ...plain, ...Object.fromEntries(secrets.map((s) => [s, ''])) });
@@ -167,4 +184,5 @@ export async function saveTenantSettings(tenantId: string, key: TenantSettingsKe
     .insert(schema.tenantSettings)
     .values({ tenantId, key, value })
     .onConflictDoUpdate({ target: [schema.tenantSettings.tenantId, schema.tenantSettings.key], set: { value, updatedAt: new Date() } });
+  rawCache.delete(`${tenantId}:${key}`);
 }

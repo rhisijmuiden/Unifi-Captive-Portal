@@ -5,7 +5,7 @@ import { db, schema } from '../db/index.js';
 import { audit, tenantScope } from '../lib/auth.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { uuidParam } from '../lib/ids.js';
-import { getPortalSettings } from '../services/guests.js';
+import { endGuestAccess, getPortalSettings } from '../services/guests.js';
 import { formatCode } from '../services/vouchers.js';
 import { guestLocales } from '../shared/guestStrings.js';
 import { loginMethods, type LoginMethod } from '../shared/portalDesign.js';
@@ -25,8 +25,8 @@ export const portalInput = z.object({
   requireTerms: z.boolean(),
   timeLimitMinutes: z.coerce.number().int().min(5).max(525_600),
   dataLimitMb: z.coerce.number().int().min(1).max(1_048_576).nullable(),
-  downKbps: z.coerce.number().int().min(64).max(10_000_000).nullable(),
-  upKbps: z.coerce.number().int().min(64).max(10_000_000).nullable(),
+  downKbps: z.coerce.number().int().min(64).max(100_000).nullable(),
+  upKbps: z.coerce.number().int().min(64).max(100_000).nullable(),
   successUrl: z
     .string()
     .trim()
@@ -119,6 +119,8 @@ export async function portalRoutes(app: FastifyInstance) {
     await audit(req, `access.${updated.status}`, { request: updated.id, clientMac: updated.clientMac, via: 'admin' }, tenantId);
     // Approved: connect the device right away when it is still waiting on the network
     const connected = updated.status === 'approved' ? (await grantRequestedVisit(updated)).ok : false;
+    // Revoked: the device is taken off the network now, not when its time runs out
+    if (updated.status === 'revoked') await endGuestAccess(tenantId, eq(schema.guestSessions.clientMac, updated.clientMac));
     return { ok: true, status: updated.status, connected };
   });
 

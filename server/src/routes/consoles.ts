@@ -1,4 +1,4 @@
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { db, schema } from '../db/index.js';
@@ -39,6 +39,8 @@ export async function unifi<T>(fn: () => Promise<T>) {
     return await fn();
   } catch (err) {
     if (err instanceof UnifiError && err.reason === 'notOwner') throw badRequest('errors.unifiNotOwner');
+    if (err instanceof UnifiError && err.reason === 'rateLimited') throw badRequest('errors.unifiRateLimited');
+    if (err instanceof UnifiError && err.reason === 'integrationOnly') throw badRequest('errors.unifiIntegrationOnly');
     if (err instanceof UnifiError) throw badRequest('errors.unifi', { reason: err.message });
     throw err;
   }
@@ -144,8 +146,12 @@ export async function consoleRoutes(app: FastifyInstance) {
     if (body.sites) {
       const current = await db.query.consoleSites.findMany({ where: eq(schema.consoleSites.consoleId, existing.id) });
       const wanted = new Set(body.sites.map((s) => s.id));
-      for (const site of current) {
-        await db.update(schema.consoleSites).set({ enabled: wanted.has(site.unifiSiteId) }).where(eq(schema.consoleSites.id, site.id));
+      // One statement for all sites of the console instead of one per site
+      if (current.length) {
+        await db
+          .update(schema.consoleSites)
+          .set({ enabled: wanted.size ? inArray(schema.consoleSites.unifiSiteId, [...wanted]) : sql`false` })
+          .where(eq(schema.consoleSites.consoleId, existing.id));
       }
       const fresh = body.sites.filter((s) => !current.some((c) => c.unifiSiteId === s.id));
       if (fresh.length) {
