@@ -18,8 +18,8 @@ export const packageInput = z.object({
   priceCents: z.coerce.number().int().min(50).max(1_000_000),
   durationMinutes: z.coerce.number().int().min(5).max(525_600),
   dataLimitMb: optional(1_048_576),
-  downKbps: optional(10_000_000, 64),
-  upKbps: optional(10_000_000, 64),
+  downKbps: optional(100_000, 64),
+  upKbps: optional(100_000, 64),
   active: z.boolean().default(true),
   sortOrder: z.coerce.number().int().min(0).max(1000).default(0),
 });

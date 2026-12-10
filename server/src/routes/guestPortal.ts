@@ -97,8 +97,16 @@ const ownOrigin = (req: FastifyRequest) => `${req.protocol}://${req.host}`;
 async function loginContext(p: PortalSettings, locale: Locale, action: string): Promise<LoginContext> {
   let methods = p.auth.methods.filter((m, i, all) => all.indexOf(m) === i);
   let packages: LoginContext['packages'] = [];
+  // Fetch every settings group the enabled methods need at once instead of one round trip after another
+  const wants = (m: string) => methods.includes(m as LoginMethod);
+  const [paySettings, socialSettings, smsSettings, approvalOk] = await Promise.all([
+    wants('payment') ? getTenantSettings(p.tenantId, 'payments') : null,
+    methods.some((m) => m === 'facebook' || (oidcProviders as string[]).includes(m)) ? getTenantSettings(p.tenantId, 'social') : null,
+    wants('sms') ? getTenantSettings(p.tenantId, 'sms') : null,
+    wants('approval') ? approvalReady(p.auth) : true,
+  ]);
   if (methods.includes('payment')) {
-    const pay = await getTenantSettings(p.tenantId, 'payments');
+    const pay = paySettings!;
     const configured = (pay.provider === 'mollie' && pay.mollieApiKey) || (pay.provider === 'stripe' && pay.stripeSecretKey);
     if (configured) {
       const rows = await db.query.paymentPackages.findMany({
@@ -110,13 +118,13 @@ async function loginContext(p: PortalSettings, locale: Locale, action: string): 
     if (!packages.length) methods = methods.filter((m) => m !== 'payment');
   }
   if (methods.some((m) => m === 'facebook' || (oidcProviders as string[]).includes(m))) {
-    const social = await getTenantSettings(p.tenantId, 'social');
+    const social = socialSettings!;
     methods = methods.filter((m) => (m === 'facebook' ? facebookConfigured(social) : (oidcProviders as string[]).includes(m) ? oidcConfigured(social, m as OidcProvider) : true));
   }
-  if (methods.includes('approval') && !(await approvalReady(p.auth))) methods = methods.filter((m) => m !== 'approval');
+  if (methods.includes('approval') && !approvalOk) methods = methods.filter((m) => m !== 'approval');
   let smsCountry: string | undefined;
   if (methods.includes('sms')) {
-    const sms = await getTenantSettings(p.tenantId, 'sms');
+    const sms = smsSettings!;
     if (smsConfigured(sms)) smsCountry = sms.defaultCountry;
     else methods = methods.filter((m) => m !== 'sms');
   }
@@ -141,6 +149,8 @@ export async function guestPortalRoutes(app: FastifyInstance) {
     const q = req.query;
     const locale = guestLocale(req, q.lang, Object.keys(guestStrings));
     if (!q.id || !MAC_RE.test(q.id)) {
+      // An id that is present but not a MAC usually means "Encrypted URL" is on in the UniFi hotspot settings
+      if (q.id) req.log.warn({ site: req.params.site }, 'Guest redirect without a plain client MAC: turn off "Encrypted URL" in the UniFi hotspot portal settings');
       return html(reply, renderMessage(locale, t(locale, 'portal.expiredTitle'), t(locale, 'portal.expiredBody')), 400);
     }
     const ap = q.ap && MAC_RE.test(q.ap) ? q.ap : null;
@@ -149,7 +159,8 @@ export async function guestPortalRoutes(app: FastifyInstance) {
       req.log.warn({ site: req.params.site, ap }, 'guest redirect for unknown site');
       return html(reply, renderMessage(locale, t(locale, 'portal.unknownTitle'), t(locale, 'portal.unknownBody')), 404);
     }
-    const tenant = await db.query.tenants.findFirst({ where: eq(schema.tenants.id, site.tenantId) });
+    // The portal origin is only a read, so look it up alongside the tenant
+    const [tenant, portalOrigin] = await Promise.all([db.query.tenants.findFirst({ where: eq(schema.tenants.id, site.tenantId) }), tenantPortalOrigin(site.tenantId)]);
     // Also while the portal is paused for unpaid invoices
     if (!tenant || tenant.status === 'suspended' || tenant.billingSuspendedAt) {
       return html(reply, renderMessage(locale, t(locale, 'portal.suspendedTitle'), t(locale, 'portal.suspendedBody')), 403);
@@ -163,7 +174,7 @@ export async function guestPortalRoutes(app: FastifyInstance) {
       originalUrl: safeUrl(q.url)?.slice(0, 2000) ?? null,
     });
     // Continue on the customer's own HTTPS hostname when it is ready, otherwise on this address
-    const origin = (await tenantPortalOrigin(site.tenantId)) ?? '';
+    const origin = portalOrigin ?? '';
     const lang = normalizeLocale(q.lang);
     return reply.header('cache-control', 'no-store').redirect(`${origin}/portal/${session.token}${lang ? `?lang=${lang}` : ''}`);
   };
@@ -202,12 +213,13 @@ export async function guestPortalRoutes(app: FastifyInstance) {
     p: PortalSettings,
     opts: { locale: Locale; path: string; action: string; error?: string; active?: LoginMethod; values?: LoginContext['values']; status?: number; smsSent?: LoginContext['smsSent'] },
   ) => {
-    const login = await loginContext(p, opts.locale, opts.action);
+    // Independent lookups: run them side by side instead of one after another
+    const [login, privacyHref, designedBy] = await Promise.all([loginContext(p, opts.locale, opts.action), privacyPath(p.tenantId), designedByFor(p.tenantId)]);
     const s = guestStrings[opts.locale];
     return html(
       reply,
       renderGuestPage({
-        privacyHref: await privacyPath(p.tenantId), designedBy: await designedByFor(p.tenantId),
+        privacyHref, designedBy,
         locale: opts.locale,
         design: designFor(p),
         languages: p.languages,
@@ -237,7 +249,10 @@ export async function guestPortalRoutes(app: FastifyInstance) {
 
   const expired = (reply: FastifyReply, locale: Locale) => html(reply, renderMessage(locale, t(locale, 'portal.expiredTitle'), t(locale, 'portal.expiredBody')), 410);
 
-  const pageOpts = async (p: PortalSettings, path: string) => ({ design: designFor(p), languages: p.languages, path, privacyHref: await privacyPath(p.tenantId), designedBy: await designedByFor(p.tenantId) });
+  const pageOpts = async (p: PortalSettings, path: string) => {
+    const [privacyHref, designedBy] = await Promise.all([privacyPath(p.tenantId), designedByFor(p.tenantId)]);
+    return { design: designFor(p), languages: p.languages, path, privacyHref, designedBy };
+  };
 
   const denied = async (reply: FastifyReply, p: PortalSettings, locale: Locale, path: string) => {
     const g = guestStrings[locale];
@@ -281,14 +296,13 @@ export async function guestPortalRoutes(app: FastifyInstance) {
     if (gated) return gated;
     // A splash advert once per guest page, before the sign-in options
     if (!s.adSeenAt) {
-      const ad = await pickAd(s.tenantId, 'before');
-      await db.update(schema.guestSessions).set({ adSeenAt: new Date() }).where(eq(schema.guestSessions.id, s.id));
+      const [ad] = await Promise.all([pickAd(s.tenantId, 'before'), db.update(schema.guestSessions).set({ adSeenAt: new Date() }).where(eq(schema.guestSessions.id, s.id))]);
       if (ad) {
         void countAd(ad.id, 'views').catch(() => undefined);
         const g = guestStrings[locale];
         const seconds = Math.max(0, Math.min(60, ad.seconds));
         const gate = `<div class="cp-gate" style="--wait:${seconds}s">${seconds ? `<p class="cp-wait">${esc(fill(g.adWait, { n: seconds }))}</p>` : ''}<a class="cp-btn" href="/portal/${esc(s.token)}?lang=${locale}">${esc(g.adContinue)}</a></div>`;
-        return html(reply, renderMessage(locale, '', '', { extra: adHtml(ad, g.adLabel) + gate, design: designFor(p), languages: p.languages, path: `/portal/${s.token}`, privacyHref: await privacyPath(s.tenantId), designedBy: await designedByFor(s.tenantId) }));
+        return html(reply, renderMessage(locale, '', '', { ...(await pageOpts(p, `/portal/${s.token}`)), extra: adHtml(ad, g.adLabel) + gate }));
       }
     }
     // A code was sent but not entered yet (e.g. after switching language): ask for it again
@@ -628,8 +642,15 @@ export async function guestPortalRoutes(app: FastifyInstance) {
     const until = s.accessUntil
       ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: process.env.TZ || 'Europe/Amsterdam' }).format(s.accessUntil)
       : null;
-    const survey = await getTenantSettings(s.tenantId, 'survey');
-    const answered = Boolean(await db.query.surveyResponses.findFirst({ where: eq(schema.surveyResponses.guestSessionId, s.id), columns: { id: true } }));
+    // Independent lookups for this page, side by side
+    const [survey, answeredRow, ad, privacyHref, designedBy] = await Promise.all([
+      getTenantSettings(s.tenantId, 'survey'),
+      db.query.surveyResponses.findFirst({ where: eq(schema.surveyResponses.guestSessionId, s.id), columns: { id: true } }),
+      pickAd(s.tenantId, 'after'),
+      privacyPath(s.tenantId),
+      designedByFor(s.tenantId),
+    ]);
+    const answered = Boolean(answeredRow);
     const review = survey.reviewButton && safeUrl(survey.googleReviewUrl);
     const reviewBtn = review ? `<a class="cp-btn cp-btn-review" href="${esc(review)}" rel="noopener" target="_blank">${esc(g.reviewButton)}</a>` : '';
     let middle = '';
@@ -645,7 +666,6 @@ export async function guestPortalRoutes(app: FastifyInstance) {
     } else if (review && !answered) {
       middle = `<p class="cp-note">${esc(g.reviewAsk)}</p>${reviewBtn}`;
     }
-    const ad = await pickAd(s.tenantId, 'after');
     if (ad) void countAd(ad.id, 'views').catch(() => undefined);
     const onwards = next ? `<a class="cp-btn${middle ? ' cp-btn-outline' : ''}" style="margin-top:16px" href="${esc(next)}">${esc(g.continue)}</a>` : '';
     const extra = `${until ? `<p class="cp-note">${esc(g.validUntil.replace('{{time}}', until))}</p>` : ''}${ad ? adHtml(ad, g.adLabel, s.token) : ''}${middle}${onwards}`;
@@ -658,7 +678,7 @@ export async function guestPortalRoutes(app: FastifyInstance) {
         design: designFor(p),
         languages: p.languages,
         path: `${path}/done`,
-        privacyHref: await privacyPath(s.tenantId), designedBy: await designedByFor(s.tenantId),
+        privacyHref, designedBy,
         refresh,
       }),
     );

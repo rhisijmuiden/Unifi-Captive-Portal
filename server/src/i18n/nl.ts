@@ -49,6 +49,8 @@ const nl = {
     consoleTarget: 'Kies een console of vul het adres in',
     chooseSite: 'Kies minimaal één site',
     unifi: 'UniFi: {{reason}}',
+    unifiRateLimited: 'UniFi beperkt op dit moment het aantal verzoeken. Wacht een minuut en probeer het opnieuw.',
+    unifiIntegrationOnly: 'UniFi Site Manager staat voor deze console alleen de officiële Integration API toe. Werk de console bij naar UniFi Network 9.1 of nieuwer (11.0.97+ aanbevolen).',
     unifiNotOwner: 'UniFi weigert de API-sleutel: die is niet aangemaakt door de eigenaar van de console. Maak de sleutel aan in unifi.ui.com terwijl je bent ingelogd als eigenaar, of in de organisatie van je Fabric (Settings → API Keys) met toegang tot Site Manager en Network.',
     consoleKeyFromFabric: 'Deze console gebruikt de API-sleutel van zijn Fabric. Vervang de sleutel bij de Fabric.',
     chooseConsole: 'Kies minimaal één console',

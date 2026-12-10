@@ -5,6 +5,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db, schema } from '../db/index.js';
 import type { Hostname } from '../db/schema.js';
+import { forEachLimit } from '../lib/concurrency.js';
 import { isValidHostname, normalizeHostname } from '../lib/hostname.js';
 import { notifyHostnameLive } from './notifications.js';
 import { resellerHostnames } from './resellers.js';
@@ -142,10 +143,13 @@ export async function checkHostname(h: Hostname) {
   return updated;
 }
 
-/** Background job: pending hostnames are retried often, active ones re-verified now and then. */
+/**
+ * Background job: pending hostnames are retried often, active ones re-verified now and then.
+ * A few at a time: each check waits on DNS and possibly a TLS probe of up to 90 seconds.
+ */
 export async function checkHostnames(statuses: Hostname['status'][]) {
   const rows = await db.query.hostnames.findMany({ where: inArray(schema.hostnames.status, statuses) });
-  for (const h of rows) await checkHostname(h);
+  await forEachLimit(rows, 4, (h) => checkHostname(h));
 }
 
 /** Caddy's on-demand TLS "ask": only hostnames we know and whose DNS was approved get a certificate. */
@@ -165,6 +169,8 @@ export async function hostnameTenant(host: string) {
   if (hit && Date.now() - hit.at < 30_000) return hit;
   const row = await db.query.hostnames.findFirst({ where: eq(schema.hostnames.hostname, key) });
   const value = { tenantId: row?.tenantId ?? null, active: row?.status === 'active', at: Date.now() };
+  // Any Host header ends up here; keep the cache from growing without bound
+  if (cache.size >= 10_000) cache.clear();
   cache.set(key, value);
   return value;
 }

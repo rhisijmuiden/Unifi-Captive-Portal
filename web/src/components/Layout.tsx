@@ -37,7 +37,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -46,7 +46,7 @@ import { useAuth } from '../lib/auth';
 import { DesignedBy } from './DesignedBy';
 import { InfoDialog } from './InfoDialog';
 import { LanguageSwitcher } from './LanguageSwitcher';
-import { cx } from './ui';
+import { cx, Spinner } from './ui';
 import { useBrand } from '../lib/brand';
 import { BrandLogo } from './BrandLogo';
 
@@ -297,7 +297,10 @@ export function Layout() {
 
       <main className="lg:pl-[272px]">
         <div className="mx-auto max-w-6xl px-4 py-8 pb-24 sm:px-8 lg:py-10">
-          <Outlet />
+          {/* Pages are loaded on demand; keep the navigation on screen while one loads */}
+          <Suspense fallback={<Spinner />}>
+            <Outlet />
+          </Suspense>
         </div>
       </main>
 

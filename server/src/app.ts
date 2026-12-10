@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
@@ -11,6 +12,7 @@ import { loadUser, passwordChangeRequired } from './lib/auth.js';
 import { apiKeyGate, API_V1, isApiV1, logApiRequest } from './api/gate.js';
 import { requestLocale, t } from './i18n/index.js';
 import { AppError } from './lib/errors.js';
+import { requestSerializer } from './lib/logging.js';
 import { apiRoutes } from './routes/api.js';
 import { authRoutes } from './routes/auth.js';
 import { backupRoutes } from './routes/backups.js';
@@ -42,6 +44,7 @@ import { cachedHosting, hostnameTenant } from './services/hostnames.js';
 import { needsTwoFactorSetup } from './services/twoFactor.js';
 
 const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
+const webAssets = join(webDist, 'assets', sep);
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // The only paths a customer hostname serves; the admin panel stays on the platform's own address
 const PORTAL_PATH = /^\/(portal|guest)\/|^\/api\/health$/;
@@ -53,7 +56,8 @@ export async function buildApp() {
     rewriteUrl: (req) => (req.url && API_V1.test(req.url) ? req.url.replace(API_V1, '/api/') : (req.url ?? '/')),
     // Only Caddy on this machine may set X-Forwarded-* headers
     trustProxy: '127.0.0.1',
-    logger: config.isDev ? { transport: { target: 'pino-pretty' } } : { level: 'info' },
+    // Tokens in URLs (reset links, guest pages, pay links, OAuth codes) stay out of the log
+    logger: config.isDev ? { transport: { target: 'pino-pretty' }, serializers: { req: requestSerializer } } : { level: 'info', serializers: { req: requestSerializer } },
   });
 
   await app.register(cookie, { secret: config.appSecret });
@@ -150,7 +154,16 @@ export async function buildApp() {
   await app.register(apiRoutes);
 
   if (existsSync(webDist)) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: webDist,
+      wildcard: false,
+      // Vite puts a content hash in every file name under /assets, so browsers may keep them for good;
+      // index.html (and the SPA fallback) is always revalidated so a new release is picked up at once
+      cacheControl: false,
+      setHeaders: (reply, path) => {
+        reply.header('cache-control', path.startsWith(webAssets) ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
   }
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith('/api/') || req.method !== 'GET' || !existsSync(webDist)) {

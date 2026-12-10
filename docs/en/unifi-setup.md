@@ -20,7 +20,7 @@ The platform reaches your console in one of three ways:
 
 ## Supported consoles
 
-All UniFi OS consoles that run UniFi Network 9.1 or newer work the same way:
+All UniFi OS consoles that run UniFi Network 9.1 or newer work the same way. We recommend **UniFi Network 11.0.97 or newer**: it fixes slow guest authorization through the API and vouchers that reported success without internet access. Network 11.1 also ends access of offline guests immediately when you revoke a voucher or an approval.
 
 | Console | Notes |
 | --- | --- |
@@ -29,7 +29,10 @@ All UniFi OS consoles that run UniFi Network 9.1 or newer work the same way:
 | Dream Router (UDR, UDR7) | Site Manager or direct |
 | Cloud Gateway Fiber / Enterprise (UCG-Fiber, EFG) | Site Manager or direct |
 | Cloud Key Gen2 / Gen2 Plus (UCK-G2) | Site Manager or direct |
-| UniFi OS Server / self-hosted UniFi Network application | Direct (Site Manager only if the server is linked to your UI account) |
+| Cloud Gateway Max, Express 7 (UX7) | Site Manager or direct. UX7: use Network 10.5 or newer (earlier versions could fail to open the captive portal on guest networks) |
+| UniFi OS Server | Direct on port **11443** (`https://<server>:11443`), or Site Manager if the server is linked to your UI account |
+
+> **Network 11.0 and newer** need UniFi OS 6.0+ and no longer run on the old *UniFi Network Application Server* (the self-hosted install without UniFi OS) or with a USG. Move to **UniFi OS Server** first. After the upgrade, click the refresh button on the console card so the platform re-reads the sites.
 
 Check the versions under **UniFi OS → Settings → Control Plane → Updates** and in the Network application under **Settings → System**. Update first if they are older.
 
@@ -45,8 +48,8 @@ Check the versions under **UniFi OS → Settings → Control Plane → Updates**
 
 1. Open the UniFi Network application on the console (`https://<console-address>`).
 2. Go to **Settings → Control Plane → Integrations**.
-3. Create an API key, name it `Captive Portal` and copy it.
-4. Make sure the platform can reach `https://<console-address>` (port 443). Across the internet that usually means a VPN or a port forward limited to the platform's IP address.
+3. Create an API key, name it `Captive Portal`, give it **full control** (a read-only key connects, but guests cannot be let through) and copy it.
+4. Make sure the platform can reach `https://<console-address>` (port 443, or 11443 for UniFi OS Server). Across the internet that usually means a VPN or a port forward limited to the platform's IP address.
 
 ## Step 2: Connect the console in the platform
 
@@ -88,6 +91,7 @@ The Fabric gets its own card on the **UniFi consoles** page:
 A Fabric can enforce settings on its sites through **Canvas** (for example the same Wi-Fi network on every site). Settings that Canvas manages can no longer be changed in the Network application of a site.
 
 - If the guest Wi-Fi is managed by Canvas, turn on **Hotspot** for that network in the Fabric.
+- Since Network 11.1 the Fabric **Orchestration Engine** can also push the hotspot settings to all sites. Check after pushing that each site shows the *External portal server* and pre-authorization allowances from step 3 below; if not, set them per site.
 - Set the hotspot portal (*External portal server*, pre-authorization) as in step 3 below, on each site. Using a **Blueprint** for new sites? Set it up in the source site of the Blueprint, so new sites get it right away.
 
 ## Step 3: Set up the guest network in UniFi
@@ -99,7 +103,9 @@ The menu names differ slightly between Network versions; the steps are the same.
 3. Open **Hotspot Manager** (or **Insights → Hotspot**) and choose the portal settings:
    - **Authentication**: *External Portal Server*.
    - **External portal server**: the address shown on the **UniFi consoles** page under *External portal server* (the public IP address of the platform).
-   - **HTTPS redirection**: off. Guests first arrive over HTTP; the platform sends them on to your HTTPS hostname.
+   - **HTTPS redirection** (*HTTPS Redirection Support*): off. Guests first arrive over HTTP; the platform sends them on to your HTTPS hostname.
+   - **Encrypted URL**: off. The platform needs the device and access point address in the redirect; with an encrypted URL guests see *This page has expired*.
+   - **Secure Portal**: off. The platform itself serves the portal over HTTPS on your own hostname.
 4. Under **Pre-Authorization Allowances** (also called *Authorized access* or *Allowed hosts*) add:
    - the IP address of the platform, and
    - your portal hostname from **Hostnames & SSL**, for example `guest.company.com`.
@@ -120,6 +126,9 @@ The menu names differ slightly between Network versions; the steps are the same.
 | *Connecting did not work* | Open **Guests**: the error is shown next to the visit. *Device not found on the network* means the console did not list the device yet; try again after a few seconds. *API key rejected* means the key was deleted or belongs to another account. |
 | The portal does not open at all | Check that the external portal server is the platform IP and that this IP is in the pre-authorization allowances. |
 | Certificate warning on the phone | Your hostname does not have its certificate yet; see [Hostnames and SSL](hostnames-ssl.md). |
+| Guests always see *This page has expired* | **Encrypted URL** is on in the hotspot portal settings. Turn it off (step 3). |
+| Speed limit above 100 Mbit/s is ignored | UniFi accepts at most 100,000 kbit/s per guest; higher values are lowered to that. |
+| *UniFi is limiting the number of requests* | Site Manager or the console rate-limits the API. The platform retries once; wait a minute and try again. |
 | *UniFi refused the API key: it was not created by the owner of the console* | The key belongs to an invited admin. Create it as the owner of the console, or in the organisation of your Fabric (see [UniFi Fabric](#unifi-fabric)). |
 | A console of the Fabric is missing from the list | The key has no access to that site, or the console is in another Fabric. Edit the key's site access in unifi.ui.com; one key covers one Fabric. |
 | Console status *Error* with *Console unreachable* | Direct: the platform cannot reach the console address. Site Manager: the console is offline or not linked to the account of the API key. |

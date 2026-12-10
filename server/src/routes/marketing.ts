@@ -10,7 +10,7 @@ import { getPublicTenantSettings, getTenantSettings, marketingSettingsSchema, sa
 export const csvCell = (v: unknown) => {
   const s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v);
   // Quoted, and formulas neutralised for spreadsheet programs
-  return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 };
 
 export async function marketingRoutes(app: FastifyInstance) {

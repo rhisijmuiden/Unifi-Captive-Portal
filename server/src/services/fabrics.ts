@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import type { FabricHost, UnifiFabric } from '../db/schema.js';
 import { decrypt } from '../lib/crypto.js';
+import { forEachLimit } from '../lib/concurrency.js';
 import { syncConsole } from './consoles.js';
 import { deliver } from './notifications.js';
 import { adminBaseUrl } from './settings.js';
@@ -65,7 +66,9 @@ export async function checkAllFabrics() {
   if (running) return;
   running = true;
   try {
-    for (const f of await db.query.unifiFabrics.findMany()) await checkFabric(f).catch((err) => console.error(`fabric ${f.id} check failed`, err));
+    // A few Fabrics at a time; each check waits on the Site Manager API
+    const fabrics = await db.query.unifiFabrics.findMany();
+    await forEachLimit(fabrics, 4, (f) => checkFabric(f).catch((err) => console.error(`fabric ${f.id} check failed`, err)));
   } finally {
     running = false;
   }

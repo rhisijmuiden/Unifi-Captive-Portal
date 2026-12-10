@@ -4,6 +4,36 @@
 
 Alle noemenswaardige wijzigingen per versie. Versies volgen [Semantic Versioning](https://semver.org/lang/nl/); testversies hebben een achtervoegsel zoals `-beta.1`.
 
+## [1.0.1-beta.6] - 2026-12-09 (testkanaal)
+
+Beveiligings- en snelheidscontrole, en aanpassingen voor de nieuwste UniFi Network-versies (10.x, 11.0, 11.1).
+
+### Beveiliging
+
+- Alle afhankelijkheden bijgewerkt; `npm audit` meldt geen bekende kwetsbaarheden meer (react-router 8.5.4, basic-ftp 6.2.6, nodemailer 10.6, fastify 5.12.8, undici 7.30.5, openid-client 6.9.1 en meer).
+- Het update- en herstelscript schrijven niet meer als root in mappen die de app kan wijzigen, zodat een overgenomen app-account via symlinks geen root kan worden.
+- Je wachtwoord wijzigen meldt je andere sessies af; een wachtwoordreset meldt alle sessies af.
+- Rate limits op 2FA instellen, 2FA uitzetten, herstelcodes en wachtwoord wijzigen.
+- Inloggen duurt even lang voor onbekende e-mailadressen (geen accounts raden via de tijd).
+- De Mews-platform-URL moet een mews.com-adres zijn; webhooks weigeren IPv4-compatibele IPv6-adressen.
+- Tokens en inlogcodes worden uit de logboeken gehaald; CSV-exports beschermen ook tegen formules die met een tab of CR beginnen.
+
+### Snelheid
+
+- Het beheerpaneel laadt bij openen ongeveer 30% minder JavaScript; pagina's laden pas als je ze opent, en de frameworkcode blijft tussen releases in de cache.
+- Bestanden met een hash worden een jaar door de browser bewaard; `index.html` is altijd vers.
+- Gastpagina's: klantinstellingen worden kort gecachet en losse opzoekingen lopen tegelijk.
+- 16 nieuwe database-indexen voor de achtergrondtaken en de live-/gastenpagina's; de apparatensync van consoles schrijft per site in één keer.
+- Hostnaam-, Fabric- en betalingscontroles lopen met maximaal 4 tegelijk in plaats van één voor één.
+
+### UniFi
+
+- Snelheidslimieten zijn begrensd op het UniFi-maximum van 100.000 kbit/s per gast (hogere waarden werden door UniFi geweigerd, waardoor de gast geen toegang kreeg); bestaande instellingen worden bij het verbinden automatisch verlaagd. Ook tijd- en datalimieten blijven binnen de grenzen van UniFi.
+- **Een voucher of goedkeuring intrekken beëindigt de toegang nu meteen op de console**, in plaats van pas als de tijd van de gast om is.
+- UniFi-API-aanroepen wachten tot 30 s (oudere Network-versies konden haperen), proberen het één keer opnieuw bij een rate limit, en tonen duidelijke meldingen voor rate limits en voor de regel "alleen Integration API" van Site Manager.
+- Er wordt een waarschuwing gelogd als gasten met een versleutelde URL binnenkomen.
+- UniFi-handleiding: eisen van Network 11 (UniFi OS 6, geen USG / oude server), UniFi OS Server op poort 11443, Express 7, *Encrypted URL* en *Secure Portal* uit, API-sleutel met volledige rechten, Orchestration Engine van de Fabric.
+
 ## [1.0.1-beta.5] - 2026-11-21 (testkanaal)
 
 Installeren op een kale Debian 13 of vanaf een Proxmox CT-template; daarna toont de console alleen het webadres en de inloggegevens van de beheerder.
