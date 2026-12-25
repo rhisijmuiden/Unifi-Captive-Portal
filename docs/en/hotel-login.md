@@ -7,7 +7,7 @@ Hotel guests sign in with their **room number** and **surname** and stay online 
 ## How guests sign in
 
 - The room number is matched without spaces and leading zeros (`012` = `12`).
-- The surname is matched without capitals, accents, spaces or punctuation, and the last part is enough: `Berg` finds *van den Berg*, `Muller` and `Mueller` find *Müller*.
+- The surname is matched without capitals, accents, spaces or punctuation, and the whole last word is enough: `Berg` finds *van den Berg*, `Muller` and `Mueller` find *Müller*. Part of a word is not (`berg` does not find *Vandenberg*), because that is too easy to guess.
 - Guests can sign in from midnight on the arrival day until the departure time; access then ends at departure.
 - **Devices per room** (default 5) limits how many devices may be online at once on one stay.
 - After **5 wrong surnames** for a room, that room is locked for 15 minutes, so surnames cannot be guessed.

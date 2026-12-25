@@ -128,9 +128,10 @@ if [[ "$VERSION" != "$CURRENT" ]]; then
     echo "Update failed, rolling back to $PREVIOUS_REF"
     status running rollback "Update failed, rolling back to $CURRENT"
     git checkout --quiet --force "$PREVIOUS_REF"
-    # Migrations are forward-only; restore the pre-update database too
+    # Migrations are forward-only; restore the pre-update database too. psql runs as the app user:
+    # the dump lies in a folder the app can write to and psql runs meta-commands (\!) from its input
     sudo -u postgres psql -q -d captive -c 'DROP SCHEMA public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; CREATE SCHEMA public AUTHORIZATION captive;' &&
-      gunzip -c "$BACKUP" | psql -q "$DATABASE_URL" >/dev/null
+      gunzip -c "$BACKUP" | sudo -u "$APP_USER" psql -q -X "$DATABASE_URL" >/dev/null
     build_and_restart
     VERSION="$CURRENT"
     status failed rolledBack "Update failed. Version $CURRENT was restored; see $LOG"

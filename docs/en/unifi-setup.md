@@ -50,6 +50,7 @@ Check the versions under **UniFi OS → Settings → Control Plane → Updates**
 2. Go to **Settings → Control Plane → Integrations**.
 3. Create an API key, name it `Captive Portal`, give it **full control** (a read-only key connects, but guests cannot be let through) and copy it.
 4. Make sure the platform can reach `https://<console-address>` (port 443, or 11443 for UniFi OS Server). Across the internet that usually means a VPN or a port forward limited to the platform's IP address.
+   Use the console's LAN, VPN (e.g. Tailscale) or public address. An address on the platform server itself (`127.0.0.1`, `localhost`) or a link-local address (`169.254.x.x`) is refused; if UniFi OS Server runs on the same machine, use that machine's LAN address.
 
 ## Step 2: Connect the console in the platform
 

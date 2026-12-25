@@ -97,8 +97,8 @@ function publicOnlyLookup(hostname: string, options: LookupOptions, callback: (e
   });
 }
 
-const publicAgent = new Agent({ connect: { lookup: publicOnlyLookup as never, timeout: TIMEOUT_MS } });
-const anyAgent = new Agent({ connect: { timeout: TIMEOUT_MS } });
+const publicAgent = new Agent({ allowH2: false, connect: { lookup: publicOnlyLookup as never, timeout: TIMEOUT_MS } });
+const anyAgent = new Agent({ allowH2: false, connect: { timeout: TIMEOUT_MS } });
 
 // ── Sending ──────────────────────────────────────────────────────────────────
 

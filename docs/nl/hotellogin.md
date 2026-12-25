@@ -7,7 +7,7 @@ Hotelgasten loggen in met hun **kamernummer** en **achternaam** en blijven onlin
 ## Hoe gasten inloggen
 
 - Het kamernummer wordt vergeleken zonder spaties en voorloopnullen (`012` = `12`).
-- De achternaam wordt vergeleken zonder hoofdletters, accenten, spaties of leestekens, en het laatste deel is genoeg: `Berg` vindt *van den Berg*, `Muller` en `Mueller` vinden *Müller*.
+- De achternaam wordt vergeleken zonder hoofdletters, accenten, spaties of leestekens, en het volledige laatste woord is genoeg: `Berg` vindt *van den Berg*, `Muller` en `Mueller` vinden *Müller*. Een deel van een woord niet (`berg` vindt *Vandenberg* niet), want dat is te makkelijk te raden.
 - Gasten kunnen inloggen vanaf middernacht op de aankomstdag tot het vertrekmoment; de toegang stopt bij vertrek.
 - **Apparaten per kamer** (standaard 5) bepaalt hoeveel apparaten tegelijk online mogen op één verblijf.
 - Na **5 verkeerde achternamen** voor een kamer is die kamer 15 minuten geblokkeerd, zodat namen niet te raden zijn.

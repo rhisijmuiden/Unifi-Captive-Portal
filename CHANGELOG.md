@@ -4,6 +4,28 @@
 
 All notable changes per version. Versions follow [Semantic Versioning](https://semver.org/); test versions carry a suffix such as `-beta.1`.
 
+## [1.0.1-beta.7] - 2026-12-25 (test channel)
+
+Dependency update and security check.
+
+### Security
+
+- All dependencies updated to their latest versions; `npm audit` reports no known vulnerabilities. Fixed: a critical Vite advisory (GHSA-p4f5-76q4-ffq7, development server only) and a moderate semver ReDoS (GHSA-rfgr-cjwv-66j6).
+- Major upgrades: nodemailer 11 (refuses malformed addresses instead of repairing them), undici 8, ssh2 2.0 (adds post-quantum `mlkem768x25519-sha256` key exchange for SFTP/SCP backups), pdfkit 0.21, @fastify/static 11, i18next 27 and react-i18next 18. Outgoing UniFi and webhook connections stay on HTTP/1.1.
+- Password sign-in is locked per account after 10 wrong passwords in 15 minutes (on top of the limit per address), so guessing spread over many addresses no longer works. Only someone with the right password is told the account is locked; a successful sign-in or a password reset clears the count.
+- Hotel sign-in no longer accepts the tail of a surname ("berg" for "Vandenberg"); the full surname or the full last word ("Berg" for "van den Berg") is still accepted.
+- A direct console address can no longer point at this server itself (127.0.0.1, localhost, ::1) or at link-local addresses such as 169.254.169.254, also when a host name resolves there; LAN, VPN/Tailscale and public addresses keep working. The address must be a plain https host and optional port.
+- Restore and update rollback load database dumps as the app user instead of root, so a tampered dump cannot run shell commands as root (psql `\!`).
+- The installer and updater create files in the app's data folder as the app user, so a link placed there cannot hand a system file to the app account.
+- The console login message no longer follows links in the data folder and reads the banner as the app user.
+- The Proxmox template build downloads the image list over HTTPS.
+- GitHub Actions updated to checkout v7 and setup-node v7, pinned to commit SHAs; CI runs with read-only permissions.
+- Development Mailpit image updated to 1.35.1.
+
+### Requirements
+
+- Node.js 22.19 or newer (24 recommended, and what the installer uses).
+
 ## [1.0.1-beta.6] - 2026-12-09 (test channel)
 
 Security and speed check, and adjustments for the latest UniFi Network releases (10.x, 11.0, 11.1).

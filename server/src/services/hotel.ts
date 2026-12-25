@@ -35,7 +35,8 @@ export const surnameKey = (surname: string) => letters(surname).join('');
 
 /**
  * Whether what the guest typed matches the surname on the booking. Exact (ignoring case,
- * accents, spaces and punctuation), or the last part only: "Berg" for "van den Berg".
+ * accents, spaces and punctuation), or the whole last word only: "Berg" for "van den Berg".
+ * A tail of a word ("berg" for "Vandenberg") is not enough: it is too easy to guess.
  */
 export function surnameMatches(stored: string, typed: string): boolean {
   // "Müller" may be typed as "Muller" or "Mueller"
@@ -44,7 +45,7 @@ export function surnameMatches(stored: string, typed: string): boolean {
   const b = letters(typed);
   if (!a.length || !b.length) return false;
   if (a.join('') === b.join('')) return true;
-  return b.length === 1 && b[0].length >= 2 && (a.at(-1) === b[0] || (b[0].length >= 4 && a.join('').endsWith(b[0])));
+  return b.length === 1 && b[0].length >= 2 && a.length > 1 && a.at(-1) === b[0];
 }
 
 /** Offset of a time zone from UTC at a moment, in minutes. */

@@ -1,3 +1,5 @@
+import { BlockList, isIP } from 'node:net';
+import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { Agent, fetch } from 'undici';
 import { config } from '../config.js';
 import type { Console } from '../db/schema.js';
@@ -31,7 +33,37 @@ export type GuestLimits = { timeLimitMinutes?: number | null; dataLimitMb?: numb
 
 export type ConsoleTarget = Pick<Console, 'connection' | 'hostId' | 'baseUrl' | 'verifyTls'> & { apiKey: string };
 
-const insecureAgent = new Agent({ connect: { rejectUnauthorized: false } });
+/**
+ * Addresses a direct console may never have: this server itself (loopback), "this network", link-local
+ * (incl. cloud metadata at 169.254.169.254) and multicast/reserved. LAN (10/8, 172.16/12, 192.168/16),
+ * CGNAT/Tailscale (100.64/10) and IPv6 ULA stay allowed: consoles are often reached on those.
+ */
+const blockedConsoleRanges = new BlockList();
+for (const [net, prefix] of [['0.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const) blockedConsoleRanges.addSubnet(net, prefix, 'ipv4');
+for (const [net, prefix] of [['::', 127], ['::1', 128], ['fe80::', 10], ['ff00::', 8]] as const) blockedConsoleRanges.addSubnet(net, prefix, 'ipv6');
+
+export function consoleAddressBlocked(address: string) {
+  const host = address.replace(/^\[|\]$/g, '');
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(host)?.[1];
+  if (mapped) return blockedConsoleRanges.check(mapped, 'ipv4');
+  const family = isIP(host);
+  if (!family) return /^(localhost|.*\.localhost)$/i.test(host);
+  return blockedConsoleRanges.check(host, family === 6 ? 'ipv6' : 'ipv4');
+}
+
+/** Resolves like the system does but refuses blocked addresses; checked at connect time, so DNS cannot be switched afterwards. */
+function consoleLookup(hostname: string, options: LookupOptions, callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void) {
+  lookup(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) return callback(err, '');
+    const list = addresses as LookupAddress[];
+    if (!list.length || list.some((a) => consoleAddressBlocked(a.address))) return callback(Object.assign(new Error(`${hostname} resolves to an address that is not allowed for a console`), { code: 'EBLOCKED' }), '');
+    if (options.all) return callback(null, list);
+    return callback(null, list[0].address, list[0].family);
+  });
+}
+
+const directAgent = new Agent({ allowH2: false, connect: { lookup: consoleLookup as never } });
+const insecureAgent = new Agent({ allowH2: false, connect: { rejectUnauthorized: false, lookup: consoleLookup as never } });
 
 export const normalizeMac = (mac: string) =>
   mac
@@ -53,6 +85,8 @@ function networkBase(t: ConsoleTarget) {
     return `${SITE_MANAGER_URL}/v1/connector/consoles/${encodeURIComponent(t.hostId)}/proxy/network/integration/v1`;
   }
   if (!t.baseUrl) throw new UnifiError('Missing console address');
+  // An IP address in the URL skips the lookup above, so it is checked here (also for consoles saved earlier)
+  if (consoleAddressBlocked(new URL(t.baseUrl).hostname)) throw new UnifiError('This console address is not allowed (this server itself or a link-local address); use the console\'s LAN or public address');
   return `${t.baseUrl.replace(/\/$/, '')}/proxy/network/integration/v1`;
 }
 
@@ -69,7 +103,7 @@ export function retryAfterMs(header: string | null, capMs = 10_000) {
   return Math.min(Math.max(Number.isFinite(ms) ? ms : 1_000, 250), capMs);
 }
 
-async function request<T>(url: string, apiKey: string, init: { method?: string; body?: unknown; insecure?: boolean } = {}, attempt = 0): Promise<T> {
+async function request<T>(url: string, apiKey: string, init: { method?: string; body?: unknown; insecure?: boolean; direct?: boolean } = {}, attempt = 0): Promise<T> {
   let res: Awaited<ReturnType<typeof fetch>>;
   try {
     res = await fetch(url, {
@@ -83,7 +117,7 @@ async function request<T>(url: string, apiKey: string, init: { method?: string; 
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       // Network releases before 11.1 could stall Integration API calls for up to ~40 s
       signal: AbortSignal.timeout(30_000),
-      dispatcher: init.insecure ? insecureAgent : undefined,
+      dispatcher: init.insecure ? insecureAgent : init.direct ? directAgent : undefined,
     });
   } catch (err) {
     throw new UnifiError(`Console unreachable: ${(err as Error).cause ? String((err as Error & { cause: Error }).cause.message) : (err as Error).message}`);
@@ -115,7 +149,7 @@ async function request<T>(url: string, apiKey: string, init: { method?: string; 
 }
 
 const call = <T>(t: ConsoleTarget, path: string, init: { method?: string; body?: unknown } = {}) =>
-  request<T>(`${networkBase(t)}${path}`, t.apiKey, { ...init, insecure: t.connection === 'direct' && !t.verifyTls });
+  request<T>(`${networkBase(t)}${path}`, t.apiKey, { ...init, direct: t.connection === 'direct', insecure: t.connection === 'direct' && !t.verifyTls });
 
 async function all<T>(t: ConsoleTarget, path: string): Promise<T[]> {
   const out: T[] = [];

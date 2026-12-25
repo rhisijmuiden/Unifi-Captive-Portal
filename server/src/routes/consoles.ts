@@ -8,7 +8,7 @@ import { decrypt, encrypt } from '../lib/crypto.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { pruneDisabledSites, syncConsole } from '../services/consoles.js';
 import { getSettings } from '../services/settings.js';
-import { listSiteManagerHosts, listSites, UnifiError, type ConsoleTarget } from '../services/unifi.js';
+import { consoleAddressBlocked, listSiteManagerHosts, listSites, UnifiError, type ConsoleTarget } from '../services/unifi.js';
 
 export const connectionInput = z
   .object({
@@ -17,7 +17,8 @@ export const connectionInput = z
     baseUrl: z
       .string()
       .trim()
-      .regex(/^https:\/\/[^\s/]+(:\d+)?\/?$/, 'errors.consoleUrl')
+      .regex(/^https:\/\/([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?\/?$/, 'errors.consoleUrl')
+      .refine((u) => !consoleAddressBlocked(new URL(u).hostname), 'errors.consoleAddressBlocked')
       .optional()
       .nullable(),
     verifyTls: z.boolean().default(true),

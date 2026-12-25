@@ -54,12 +54,14 @@ SAFETY_FILES="$DATA_DIR/backups/pre-restore-$STAMP-files"
 SAFETY_ENV="$DATA_DIR/backups/pre-restore-$STAMP.env"
 as_app mkdir -p -m 0750 "$DATA_DIR/backups"
 
-# Replaces the schema with a dump in one transaction: on any error nothing changes
+# Replaces the schema with a dump in one transaction: on any error nothing changes.
+# psql runs as the app user: the dump comes from a folder the app can write to, and psql runs
+# meta-commands such as \! (shell) from its input, so root must never feed it that file.
 load_database() {
   {
     echo 'DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;'
     cat
-  } | PGOPTIONS="-c client_min_messages=warning" psql -q -X -1 -v ON_ERROR_STOP=1 "$DATABASE_URL" >/dev/null
+  } | as_app env PGOPTIONS="-c client_min_messages=warning" psql -q -X -1 -v ON_ERROR_STOP=1 "$DATABASE_URL" >/dev/null
 }
 
 healthy() {

@@ -84,7 +84,9 @@ install_node() {
 
 create_user() {
   id "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$APP_USER"
-  install -d -o "$APP_USER" -g "$APP_USER" -m 0750 "$DATA_DIR" "$DATA_DIR/update" "$DATA_DIR/backups" "$DATA_DIR/restore"
+  install -d -o "$APP_USER" -g "$APP_USER" -m 0750 "$DATA_DIR"
+  # Inside the data folder the app may have put links (e.g. backups -> /etc): create as the app user, never chown as root
+  runuser -u "$APP_USER" -- install -d -m 0750 "$DATA_DIR/update" "$DATA_DIR/backups" "$DATA_DIR/restore"
   # The console banner lives here, so the data folder itself must be readable for getty and login
   chmod 0751 "$DATA_DIR"
   install -d -o root -g "$APP_USER" -m 0750 "$CONF_DIR"
@@ -126,16 +128,15 @@ install_system_files() {
   chmod 0755 install/*.sh
   ln -sf "$APP_DIR/install/update.sh" /usr/local/bin/captive-portal-update
   ln -sf "$APP_DIR/install/admin.sh" /usr/local/bin/captive-portal-admin
-  touch "$DATA_DIR/update/enabled"
-  chown "$APP_USER:$APP_USER" "$DATA_DIR/update/enabled"
+  # As the app user: root must not follow a link the app may have put here (chown would hand over its target)
+  runuser -u "$APP_USER" -- touch "$DATA_DIR/update/enabled"
   # Console banner (agetty reads /etc/issue.d) and login message, both from the app's data folder
   install -d -m 0755 /etc/issue.d /etc/update-motd.d
   ln -sf "$DATA_DIR/console.issue" /etc/issue.d/captive-portal.issue
   install -m 0755 deploy/console/motd /etc/update-motd.d/90-captive-portal
   if [[ ! -f "$DATA_DIR/console.issue" ]]; then
-    printf '\n  Captive Portal is finishing its first-time setup.\n  This takes about a minute; press Enter to refresh this screen.\n\n' >"$DATA_DIR/console.issue"
-    chown "$APP_USER:$APP_USER" "$DATA_DIR/console.issue"
-    chmod 0644 "$DATA_DIR/console.issue"
+    printf '\n  Captive Portal is finishing its first-time setup.\n  This takes about a minute; press Enter to refresh this screen.\n\n' |
+      runuser -u "$APP_USER" -- sh -c 'umask 022; cat >"$1"' _ "$DATA_DIR/console.issue"
   fi
   if [[ -d /run/systemd/system ]]; then systemctl daemon-reload; fi
   systemctl enable captive-portal-updater.path captive-portal-console.path

@@ -30,7 +30,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       created: ${{ steps.version.outputs.skip != 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Determine version
         id: version
         env:
@@ -70,7 +70,7 @@ jobs:
           INPUT_TAG: ${{ github.event.inputs.tag }}
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
         run: echo "tag=${INPUT_TAG:-$RELEASE_TAG}" >>"$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.tag.outputs.tag }}
       - name: Build the template

@@ -101,6 +101,7 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
 - 🧪 **Ask for access (1.0.1-beta.4)**: guests ask to be let on and approvers you choose approve or reject by e-mail; approved devices are connected (and optionally remembered), rejected devices stay off until unblocked. Plus a Dockerfile and docker-compose.yml for testing in containers.
 - 🧪 **Installer and Proxmox CT template (1.0.1-beta.5)**: a ready-made CT template with every release, downloadable in Proxmox with *Download from URL*; a quieter installer for bare Debian 13 (server, VM or container). Afterwards the console shows only the web address and a generated admin login; name, e-mail and own password are set at the first sign-in.
 - 🧪 **Security, speed and UniFi 11 check (1.0.1-beta.6)**: all dependency CVEs fixed, two root-escalation fixes in the update/restore scripts, ~30% less JavaScript on first load, new database indexes, speed limits capped at UniFi's 100 Mbit/s maximum, revoking a voucher or approval ends console access at once, guide updated for UniFi Network 11.x and UniFi OS Server.
+- 🧪 **Dependency update and CVE check (1.0.1-beta.7)**: every dependency on its latest version (0 known vulnerabilities, incl. a critical Vite advisory), nodemailer 11, undici 8, ssh2 2.0 with post-quantum key exchange, two more root-escalation paths closed in the restore/installer scripts, GitHub Actions v7 pinned to SHAs, per-account sign-in lockout, stricter hotel surname check, console addresses can no longer point at the server itself.
 
 ## Later
 
