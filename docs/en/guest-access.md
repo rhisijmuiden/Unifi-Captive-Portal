@@ -32,7 +32,7 @@ Spotted a device with abusive or excessive traffic in the UniFi dashboard? Copy 
 - the device MAC in any notation (`AA:BB:CC:DD:EE:FF`, `aa-bb-cc-dd-ee-ff`, `aabb.ccdd.eeff`) or a part of at least 4 characters, such as the last half;
 - the name, e-mail address and phone number the guest entered.
 
-Narrow it down by status (online, awaiting confirmation, not completed, failed, expired) and arrival dates. The search is part of the page address, so you can bookmark or share a search. **Export CSV** downloads every match. Through the API: `GET /api/guests?q=…&status=…&from=…&to=…`.
+Narrow it down by status (online, awaiting confirmation, not completed, failed, expired) and arrival dates. The search is part of the page address, so you can bookmark or share a search. **Export CSV** downloads every match (customer admins only). Through the API: `GET /api/guests?q=…&status=…&from=…&to=…`.
 
 > UniFi itself is not updated: the official UniFi Network API (which the portal uses, also through Site Manager) has no way to set a device's name or note. The search above is the way to go from a device to a guest.
 

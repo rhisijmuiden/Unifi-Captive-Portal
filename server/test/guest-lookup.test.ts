@@ -185,3 +185,16 @@ test('e-mail confirmation: one short window per device per day, and a confirmed 
   assert.match(src, /VERIFY_WINDOW_RESET_MS = 24 \* 60 \* 60_000/);
   assert.match(src, /gt\(g\.emailVerifiedAt, new Date\(Date\.now\(\) - VERIFY_REMEMBER_MS\)\)/);
 });
+
+test('CSV exports of personal data need a customer admin or a write key', async () => {
+  const { tenantExportScope } = await import('../src/lib/auth.js');
+  const req = (role: string, apiKey: { scopes: string[] } | null = null) => ({ user: { id: 'u', role, tenantId: 't1', isActive: true }, apiKey }) as never;
+  assert.equal(tenantExportScope(req('tenant_admin'), 'guests'), 't1');
+  assert.throws(() => tenantExportScope(req('tenant_user'), 'guests'));
+  assert.throws(() => tenantExportScope(req('tenant_admin', { scopes: ['guests:read'] }), 'guests'));
+  assert.equal(tenantExportScope(req('tenant_admin', { scopes: ['guests:write'] }), 'guests'), 't1');
+  for (const [file, resource] of [['portal.ts', 'guests'], ['marketing.ts', 'marketing']]) {
+    const src = readFileSync(new URL(`../src/routes/${file}`, import.meta.url), 'utf8');
+    assert.match(src, new RegExp(`format === 'csv' \\? tenantExportScope\\(req, '${resource}'\\)`));
+  }
+});

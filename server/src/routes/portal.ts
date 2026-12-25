@@ -2,7 +2,7 @@ import { and, count, desc, eq, gt, gte, isNotNull, isNull, lt, lte, ne, or, sql,
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { db, schema } from '../db/index.js';
-import { audit, tenantScope } from '../lib/auth.js';
+import { audit, tenantExportScope, tenantScope } from '../lib/auth.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { uuidParam } from '../lib/ids.js';
 import { endGuestAccess, getPortalSettings } from '../services/guests.js';
@@ -79,8 +79,9 @@ export async function portalRoutes(app: FastifyInstance) {
    * filter by status and arrival date, keyset pages, or everything as CSV.
    */
   app.get('/api/guests', async (req, reply) => {
-    const tenantId = tenantScope(req);
     const query = guestQuery.parse(req.query);
+    // The list is for every team member; a download of personal data only for customer admins (and write keys)
+    const tenantId = query.format === 'csv' ? tenantExportScope(req, 'guests') : tenantScope(req);
     const g = schema.guestSessions;
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());

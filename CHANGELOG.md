@@ -18,6 +18,7 @@ Find the guest behind a device, and make guests confirm their e-mail address.
 ### Changed
 
 - **Export CSV** in Guests now comes from the server and holds every match, not only the rows on screen. New column `email_confirmed`.
+- **CSV downloads of personal data** (Guests and newsletter contacts) are now only for customer admins and API keys with write access (`guests:write`, `marketing:write`). Team members with read-only access still see the lists.
 
 ### Not possible
 

@@ -432,9 +432,11 @@ export function GuestsPage() {
         title={t('guests.title')}
         description={t('guests.description')}
         actions={
-          <Button variant="secondary" icon={<Download className="size-4" />} disabled={!total} title={t('guests.exportHint')} onClick={exportCsv}>
-            {t('guests.export')}
-          </Button>
+          scope.canManage && (
+            <Button variant="secondary" icon={<Download className="size-4" />} disabled={!total} title={t('guests.exportHint')} onClick={exportCsv}>
+              {t('guests.export')}
+            </Button>
+          )
         }
       />
 

@@ -155,7 +155,7 @@ export const operations: Operation[] = [
     tenant: 'marketing',
     params: [
       { name: 'optIn', in: 'query', type: 'boolean', text: { en: 'Only guests who opted in', nl: 'Alleen gasten met opt-in' } },
-      { name: 'format', in: 'query', enum: ['csv'], text: { en: 'csv for a download of all contacts', nl: 'csv voor een download van alle contacten' } },
+      { name: 'format', in: 'query', enum: ['csv'], text: { en: 'csv for a download of all contacts (needs marketing:write)', nl: 'csv voor een download van alle contacten (vereist marketing:write)' } },
     ],
     summary: { en: 'Guest contacts (e-mail, opt-in, visits)', nl: 'Gastcontacten (e-mail, opt-in, bezoeken)' },
   },
@@ -181,7 +181,7 @@ export const operations: Operation[] = [
       { name: 'to', in: 'query', text: { en: 'Arrived on or before this date (YYYY-MM-DD, server time)', nl: 'Aangekomen op of voor deze datum (JJJJ-MM-DD, servertijd)' } },
       { name: 'cursor', in: 'query', text: { en: 'nextCursor from the previous page', nl: 'nextCursor van de vorige pagina' } },
       { name: 'limit', in: 'query', type: 'integer', text: { en: 'Page size (default 100, max. 500; a larger number is cut to 500)', nl: 'Paginagrootte (standaard 100, max. 500; een groter getal wordt 500)' } },
-      { name: 'format', in: 'query', enum: ['csv'], text: { en: 'csv for a download of all matches (max. 50,000 rows)', nl: 'csv voor een download van alle resultaten (max. 50.000 rijen)' } },
+      { name: 'format', in: 'query', enum: ['csv'], text: { en: 'csv for a download of all matches (max. 50,000 rows; needs guests:write)', nl: 'csv voor een download van alle resultaten (max. 50.000 rijen; vereist guests:write)' } },
     ],
     summary: { en: 'Search guest sessions (newest first, paged) with total (counted up to 10,000, totalCapped above that) and statistics', nl: 'Gastsessies zoeken (nieuwste eerst, per pagina) met totaal (geteld tot 10.000, daarboven totalCapped) en statistieken' },
   },

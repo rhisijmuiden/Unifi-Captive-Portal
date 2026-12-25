@@ -32,7 +32,7 @@ Zie je in het UniFi-dashboard een apparaat met misbruik of buitensporig veel ver
 - het MAC-adres van het apparaat in elke notatie (`AA:BB:CC:DD:EE:FF`, `aa-bb-cc-dd-ee-ff`, `aabb.ccdd.eeff`) of een stuk van minstens 4 tekens, zoals de laatste helft;
 - de naam, het e-mailadres en het telefoonnummer dat de gast invulde.
 
-Verfijn op status (online, wacht op bevestiging, niet afgerond, mislukt, verlopen) en aankomstdatum. De zoekopdracht staat in het paginaadres, dus je kunt hem bewaren of delen. **CSV exporteren** downloadt alle resultaten. Via de API: `GET /api/guests?q=…&status=…&from=…&to=…`.
+Verfijn op status (online, wacht op bevestiging, niet afgerond, mislukt, verlopen) en aankomstdatum. De zoekopdracht staat in het paginaadres, dus je kunt hem bewaren of delen. **CSV exporteren** downloadt alle resultaten (alleen voor klantbeheerders). Via de API: `GET /api/guests?q=…&status=…&from=…&to=…`.
 
 > UniFi zelf wordt niet bijgewerkt: de officiële UniFi Network API (die het portaal gebruikt, ook via Site Manager) kan de naam of notitie van een apparaat niet wijzigen. De zoekfunctie hierboven is de weg van apparaat naar gast.
 

@@ -18,6 +18,7 @@ Vind de gast achter een apparaat, en laat gasten hun e-mailadres bevestigen.
 ### Gewijzigd
 
 - **CSV exporteren** bij Gasten komt nu van de server en bevat alle resultaten, niet alleen de rijen op het scherm. Nieuwe kolom `email_confirmed`.
+- **CSV-downloads met persoonsgegevens** (Gasten en nieuwsbriefcontacten) zijn nu alleen voor klantbeheerders en API-sleutels met schrijfrechten (`guests:write`, `marketing:write`). Teamleden met alleen leesrechten zien de lijsten nog wel.
 
 ### Niet mogelijk
 
