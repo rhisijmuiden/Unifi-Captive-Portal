@@ -31,7 +31,7 @@ export type GuestLimits = { timeLimitMinutes?: number | null; dataLimitMb?: numb
 
 export type ConsoleTarget = Pick<Console, 'connection' | 'hostId' | 'baseUrl' | 'verifyTls'> & { apiKey: string };
 
-const insecureAgent = new Agent({ connect: { rejectUnauthorized: false } });
+const insecureAgent = new Agent({ allowH2: false, connect: { rejectUnauthorized: false } });
 
 export const normalizeMac = (mac: string) =>
   mac
