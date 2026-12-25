@@ -50,6 +50,7 @@ Je ziet de versies onder **UniFi OS → Instellingen → Control Plane → Updat
 2. Ga naar **Instellingen → Control Plane → Integraties**.
 3. Maak een API-sleutel aan met de naam `Captive Portal`, geef hem **volledige rechten** (een alleen-lezen sleutel koppelt wel, maar kan gasten niet doorlaten) en kopieer hem.
 4. Zorg dat het platform `https://<adres-console>` kan bereiken (poort 443, of 11443 voor UniFi OS Server). Via internet betekent dat meestal een VPN, of een port forward die alleen het IP-adres van het platform toelaat.
+   Gebruik het LAN-, VPN- (bijv. Tailscale) of publieke adres van de console. Een adres op de platformserver zelf (`127.0.0.1`, `localhost`) of een link-local adres (`169.254.x.x`) wordt geweigerd; draait UniFi OS Server op dezelfde machine, gebruik dan het LAN-adres van die machine.
 
 ## Stap 2: Koppel de console in het platform
 

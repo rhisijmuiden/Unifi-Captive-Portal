@@ -4,7 +4,7 @@
 
 ## Running locally
 
-Requires Node.js 22 or newer and PostgreSQL.
+Requires Node.js 22.19 or newer (24 recommended) and PostgreSQL.
 
 ```bash
 sudo -u postgres psql -c "create user captive with password 'captive'" -c "create database captive owner captive"

@@ -17,8 +17,8 @@ OUT="dist"
 REPO="https://github.com/rhisijmuiden/Unifi-Captive-Portal.git"
 ORIGIN="https://github.com/rhisijmuiden/Unifi-Captive-Portal.git"
 ARCH=amd64
-APLINFO_URL="http://download.proxmox.com/images/aplinfo-pve-9.dat"
-IMAGES_URL="http://download.proxmox.com/images"
+APLINFO_URL="https://download.proxmox.com/images/aplinfo-pve-9.dat"
+IMAGES_URL="https://download.proxmox.com/images"
 NAME="captive-portal-debian-13-${ARCH}.tar.zst"
 CA_CERT=""
 
