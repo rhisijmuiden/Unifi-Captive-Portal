@@ -1,5 +1,5 @@
 import { Loader2, X } from 'lucide-react';
-import { useEffect, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -79,7 +79,7 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
 const inputClass =
   'w-full rounded-[10px] border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted/70 transition focus:border-koraal focus:outline-none focus:ring-4 focus:ring-koraal/15 disabled:opacity-60';
 
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: ComponentProps<'input'>) {
   return <input {...rest} className={cx(inputClass, 'h-10', className)} />;
 }
 

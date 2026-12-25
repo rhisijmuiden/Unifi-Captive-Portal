@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BedDouble, Clock, CreditCard, Gauge, HardDrive, Mail, MessageSquareText, MousePointerClick, Palette, PlugZap, Ticket, UserCheck } from 'lucide-react';
+import { BedDouble, Clock, CreditCard, Gauge, HardDrive, Mail, MailCheck, MessageSquareText, MousePointerClick, Palette, PlugZap, Ticket, UserCheck } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -34,6 +34,10 @@ type PortalSettings = {
     emailPhone: FieldMode;
     marketingOptIn: boolean;
     welcomeMail: boolean;
+    /** E-mail sign-ups get short access and must click a confirmation link */
+    emailVerify: boolean;
+    /** Minutes of access before the guest has to have confirmed (2–60) */
+    emailVerifyMinutes: number;
     paymentEmail: FieldMode;
     approvers: string[];
     approvalRemember: boolean;
@@ -42,6 +46,16 @@ type PortalSettings = {
 };
 
 const durations = [60, 240, 480, 1440, 10080];
+const verifyMin = 2;
+const verifyMax = 60;
+const verifyDefault = 10;
+const clampVerify = (n: number) => (Number.isFinite(n) && n > 0 ? Math.min(verifyMax, Math.max(verifyMin, Math.round(n))) : verifyDefault);
+
+/** Settings saved before e-mail confirmation existed have no such fields. */
+const withDefaults = (s: PortalSettings): PortalSettings => ({
+  ...s,
+  auth: { ...s.auth, emailVerify: s.auth.emailVerify ?? false, emailVerifyMinutes: s.auth.emailVerifyMinutes ?? verifyDefault },
+});
 const methodIcons: Record<Method, ReactNode> = {
   free: <MousePointerClick className="size-5" />,
   email: <Mail className="size-5" />,
@@ -148,10 +162,15 @@ export function PortalSettingsPage() {
   const payments = useQuery({ queryKey: ['payment-settings'], queryFn: () => api.get<{ settings: { provider: string; graceMinutes: number } }>('/payment-settings') });
   const packages = useQuery({ queryKey: ['payment-packages'], queryFn: () => api.get<{ packages: { active: boolean }[] }>('/payment-packages') });
   useEffect(() => {
-    if (query.data) setForm(query.data.settings);
+    if (query.data) setForm(withDefaults(query.data.settings));
   }, [query.data]);
   const save = useMutation({
-    mutationFn: () => api.put<{ settings: PortalSettings }>('/portal-settings', { ...form, successUrl: form?.successUrl || null }),
+    mutationFn: () =>
+      api.put<{ settings: PortalSettings }>('/portal-settings', {
+        ...form,
+        successUrl: form?.successUrl || null,
+        auth: { ...form!.auth, emailVerify: Boolean(form!.auth.emailVerify), emailVerifyMinutes: clampVerify(form!.auth.emailVerifyMinutes) },
+      }),
     onSuccess: (d) => {
       qc.setQueryData(['portal-settings'], d);
       qc.invalidateQueries({ queryKey: ['dashboard'] });
@@ -239,6 +258,44 @@ export function PortalSettingsPage() {
                 </div>
                 <Switch checked={form.auth.marketingOptIn} onChange={(v) => setAuth('marketingOptIn', v)} label={t('portalSettings.marketing')} description={t('portalSettings.marketingHint')} />
                 <Switch checked={form.auth.welcomeMail} onChange={(v) => setAuth('welcomeMail', v)} label={t('portalSettings.welcomeMail')} description={t('portalSettings.welcomeMailHint')} />
+                <div className={cx('rounded-2xl border p-4 transition', form.auth.emailVerify ? 'border-koraal/60 bg-koraal/5' : 'border-line')}>
+                  <div className="flex items-start gap-3">
+                    <span className={cx('grid size-10 shrink-0 place-items-center rounded-xl', form.auth.emailVerify ? 'bg-koraal text-nacht' : 'bg-sunken text-muted')}>
+                      <MailCheck className="size-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Switch
+                        checked={form.auth.emailVerify}
+                        onChange={(v) => setAuth('emailVerify', v)}
+                        label={t('portalSettings.emailVerify')}
+                        description={t('portalSettings.emailVerifyHint', { minutes: clampVerify(form.auth.emailVerifyMinutes) })}
+                      />
+                    </div>
+                  </div>
+                  {form.auth.emailVerify && (
+                    <div className="mt-4 space-y-3 sm:pl-13">
+                      <Field label={t('portalSettings.emailVerifyMinutes')} htmlFor="p-verify-min" hint={t('portalSettings.emailVerifyMinutesHint', { min: verifyMin, max: verifyMax })}>
+                        <div className="relative w-36">
+                          <Clock className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+                          <Input
+                            id="p-verify-min"
+                            type="number"
+                            inputMode="numeric"
+                            min={verifyMin}
+                            max={verifyMax}
+                            step={1}
+                            className="pr-12 pl-9"
+                            value={Number.isFinite(form.auth.emailVerifyMinutes) ? form.auth.emailVerifyMinutes : ''}
+                            onChange={(e) => setAuth('emailVerifyMinutes', e.target.value === '' ? Number.NaN : Number(e.target.value))}
+                            onBlur={() => setAuth('emailVerifyMinutes', clampVerify(form.auth.emailVerifyMinutes))}
+                          />
+                          <span className="absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted">min</span>
+                        </div>
+                      </Field>
+                      <p className="rounded-lg bg-sunken px-3 py-2 text-xs text-muted">{t('portalSettings.emailVerifyNote')}</p>
+                    </div>
+                  )}
+                </div>
               </Section>
             )}
 

@@ -47,3 +47,6 @@ export function formatDay(iso: string | null | undefined) {
 /** "12,50" or "12.50" → 1250 */
 export const parseMoney = (v: string) => Math.round(Number(v.trim().replace(/\s/g, '').replace(',', '.')) * 100);
 export const centsInput = (cents: number) => (cents / 100).toFixed(2);
+
+/** 1234 → "1,234" (EN) or "1.234" (NL) */
+export const formatNumber = (n: number) => new Intl.NumberFormat(locale()).format(n);

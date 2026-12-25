@@ -145,6 +145,21 @@ const nl = {
   approverDecided: 'Dit verzoek is al afgehandeld door {{by}} ({{time}}).',
   approverExpiredTitle: 'Deze link is niet meer geldig',
   approverExpiredBody: 'Het verzoek is verlopen of bestaat niet meer.',
+  verifyPendingTitle: 'Bevestig je e-mailadres',
+  verifyPendingBody: 'We hebben een e-mail gestuurd naar {{email}}. Je bent nu {{minutes}} minuten online. Klik op de link in de e-mail om je adres te bevestigen en verbonden te blijven.',
+  verifyResend: 'E-mail opnieuw sturen',
+  verifyResent: 'We hebben een nieuwe e-mail gestuurd.',
+  verifyResendWait: 'Wacht een minuut voordat je de e-mail opnieuw laat sturen.',
+  verifyResendLimit: 'Je hebt het maximale aantal e-mails ontvangen. Kijk ook in je map met ongewenste e-mail.',
+  verifyMailFailed: 'De e-mail kon niet worden verstuurd. Probeer het opnieuw of kies een andere manier om te verbinden.',
+  verifyConfirmTitle: 'E-mailadres bevestigen',
+  verifyConfirmBody: 'Klik op de knop om {{email}} te bevestigen en verbonden te blijven met de wifi.',
+  verifyConfirm: 'Mijn e-mailadres bevestigen',
+  verifyDoneTitle: 'Je e-mailadres is bevestigd',
+  verifyDoneBody: 'Bedankt! Je bent verbonden met de wifi.',
+  verifyReconnectBody: 'Bedankt! Je adres is bevestigd. Maak opnieuw verbinding met de wifi om online te gaan.',
+  verifyExpiredTitle: 'Deze link is niet meer geldig',
+  verifyExpiredBody: 'De link is verlopen of al gebruikt. Maak opnieuw verbinding met de wifi en meld je opnieuw aan.',
 };
 
 export type GuestStrings = typeof nl;
@@ -290,6 +305,21 @@ const en: GuestStrings = {
   approverDecided: 'This request was already handled by {{by}} ({{time}}).',
   approverExpiredTitle: 'This link is no longer valid',
   approverExpiredBody: 'The request has expired or no longer exists.',
+  verifyPendingTitle: 'Confirm your e-mail address',
+  verifyPendingBody: 'We sent an e-mail to {{email}}. You are online for {{minutes}} minutes now. Click the link in the e-mail to confirm your address and stay connected.',
+  verifyResend: 'Send the e-mail again',
+  verifyResent: 'We sent a new e-mail.',
+  verifyResendWait: 'Please wait a minute before asking for the e-mail again.',
+  verifyResendLimit: 'You have received the maximum number of e-mails. Please also check your spam folder.',
+  verifyMailFailed: 'The e-mail could not be sent. Please try again or choose another way to connect.',
+  verifyConfirmTitle: 'Confirm your e-mail address',
+  verifyConfirmBody: 'Click the button to confirm {{email}} and stay connected to the Wi-Fi.',
+  verifyConfirm: 'Confirm my e-mail address',
+  verifyDoneTitle: 'Your e-mail address is confirmed',
+  verifyDoneBody: 'Thank you! You are connected to the Wi-Fi.',
+  verifyReconnectBody: 'Thank you! Your address is confirmed. Connect to the Wi-Fi again to go online.',
+  verifyExpiredTitle: 'This link is no longer valid',
+  verifyExpiredBody: 'The link has expired or was already used. Connect to the Wi-Fi again and sign in once more.',
 };
 
 export const guestStrings = { nl, en } satisfies Record<string, GuestStrings>;
