@@ -7,7 +7,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { uuidParam } from '../lib/ids.js';
 import { endGuestAccess, getPortalSettings } from '../services/guests.js';
 import { formatCode } from '../services/vouchers.js';
-import { CSV_MAX_ROWS, dateRange, decodeCursor, encodeCursor, escapeLike, fullMac, guestQuery, searchTerms, toCsv } from '../services/guestSearch.js';
+import { CSV_MAX_ROWS, GUEST_TOTAL_CAP, VERIFY_TOKEN_TTL_MS, dateRange, decodeCursor, encodeCursor, escapeLike, fullMac, guestQuery, searchTerms, toCsv } from '../services/guestSearch.js';
 import { guestLocales } from '../shared/guestStrings.js';
 import { loginMethods, type LoginMethod } from '../shared/portalDesign.js';
 import { clearDecision, decide, grantRequestedVisit, listAccessRequests, MAX_APPROVERS } from '../services/accessRequests.js';
@@ -84,7 +84,10 @@ export async function portalRoutes(app: FastifyInstance) {
     const g = schema.guestSessions;
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // Signed up by e-mail and never confirmed (the status filter: all history) …
     const unverified = and(isNotNull(g.emailVerifyUntil), isNull(g.emailVerifiedAt), ne(g.status, 'authorized'), ne(g.status, 'failed'));
+    // … and of those, the ones whose link can still be clicked (the tile; partial index guest_sessions_verify_open_idx)
+    const awaiting = and(isNotNull(g.emailVerifyTokenHash), gt(g.emailVerifySentAt, new Date(now.getTime() - VERIFY_TOKEN_TTL_MS)), unverified);
 
     const filters: (SQL | undefined)[] = [eq(g.tenantId, tenantId)];
     const terms = searchTerms(query.q);
@@ -92,8 +95,8 @@ export async function portalRoutes(app: FastifyInstance) {
       const mac = fullMac(terms.text);
       if (mac) filters.push(eq(g.clientMac, mac));
       else {
-        // Same expression as the trigram index, qualified because the joined tables have a "name" too
-        const blob = sql`lower(coalesce(${g.name}, '') || ' ' || coalesce(${g.email}, '') || ' ' || coalesce(${g.phone}, '') || ' ' || replace(${g.clientMac}, ':', ''))`;
+        // The trigram index expression itself (schema.ts), so the index is used; columns qualified, the joined tables have a "name" too
+        const blob = schema.guestSearchText(g);
         const like = (v: string) => sql`${blob} like ${`%${escapeLike(v)}%`}`;
         filters.push(terms.hex ? or(like(terms.text), like(terms.hex)) : like(terms.text));
       }
@@ -133,13 +136,19 @@ export async function portalRoutes(app: FastifyInstance) {
     const cursor = decodeCursor(query.cursor);
     if (query.cursor && !cursor) throw badRequest('errors.invalidInput', { field: 'cursor' });
     const page = cursor ? and(where, sql`(${g.createdAt}, ${g.id}) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)`) : where;
-    // TODO(DevPiet): an exact count(*) on a broad search over a large table costs a full scan of the matches; cache or estimate if it gets slow
-    const [rows, [total], [today], [online], [open]] = await Promise.all([
+    // The total is counted once, on the first page, and only up to GUEST_TOTAL_CAP matches; later pages carry it in the cursor
+    const carried = cursor?.total !== undefined ? { value: Math.min(cursor.total, GUEST_TOTAL_CAP), capped: Boolean(cursor.capped) } : null;
+    const countMatches = () =>
+      db
+        .select({ value: count() })
+        .from(db.select({ one: sql`1` }).from(g).where(where).limit(GUEST_TOTAL_CAP + 1).as('matches'))
+        .then(([r]) => ({ value: Math.min(r.value, GUEST_TOTAL_CAP), capped: r.value > GUEST_TOTAL_CAP }));
+    const [rows, total, [today], [online], [open]] = await Promise.all([
       base().where(page).orderBy(desc(g.createdAt), desc(g.id)).limit(query.limit + 1),
-      db.select({ value: count() }).from(g).where(where),
+      carried ?? countMatches(),
       db.select({ value: count() }).from(g).where(and(eq(g.tenantId, tenantId), eq(g.status, 'authorized'), gte(g.authorizedAt, startOfDay))),
       db.select({ value: count() }).from(g).where(and(eq(g.tenantId, tenantId), eq(g.status, 'authorized'), gt(g.accessUntil, now))),
-      db.select({ value: count() }).from(g).where(and(eq(g.tenantId, tenantId), unverified)),
+      db.select({ value: count() }).from(g).where(and(eq(g.tenantId, tenantId), awaiting)),
     ]);
     const more = rows.length > query.limit;
     const shown = rows.slice(0, query.limit);
@@ -151,8 +160,9 @@ export async function portalRoutes(app: FastifyInstance) {
         voucherCode: voucherCode && formatCode(voucherCode),
         packageName,
       })),
-      nextCursor: more && last ? encodeCursor(last.cursorAt, last.session.id) : null,
+      nextCursor: more && last ? encodeCursor(last.cursorAt, last.session.id, total) : null,
       total: total.value,
+      totalCapped: total.capped,
       stats: { today: today.value, active: online.value, unverified: open.value },
     };
   });

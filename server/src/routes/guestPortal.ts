@@ -18,6 +18,7 @@ import { designedByFor } from '../services/resellers.js';
 import { completePrivacyRequest, createPrivacyRequest, findPrivacyRequest, knowsEmail } from '../services/marketing.js';
 import { audit } from '../lib/auth.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
+import { VERIFY_TOKEN_TTL_MS } from '../services/guestSearch.js';
 import type { GuestSession, PortalAd } from '../db/schema.js';
 import { oidcConfigured, oidcLoginUrl, oidcProfile, oidcProviders, type OidcProvider } from '../services/socialLogin.js';
 import {
@@ -41,10 +42,9 @@ import { esc, renderDetails, renderGuestPage, renderMessage } from '../views/por
 type GuestQuery = { id?: string; ap?: string; ssid?: string; url?: string; t?: string; lang?: string };
 type ConnectBody = Partial<Record<'method' | 'terms' | 'lang' | 'name' | 'email' | 'phone' | 'marketing' | 'code' | 'package' | 'room' | 'surname' | 'resend' | 'message', string>>;
 
-/** E-mail confirmation: at most this many mails per guest page, this far apart; a link is valid this long. */
+/** E-mail confirmation: at most this many mails per guest page, this far apart (link lifetime: VERIFY_TOKEN_TTL_MS). */
 const VERIFY_MAX_MAILS = 3;
 const VERIFY_RESEND_GAP_MS = 60_000;
-const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 /** A confirmation was asked on this guest page and not given yet. */
 const verifyOpen = (s: GuestSession) => Boolean(s.emailVerifyUntil && !s.emailVerifiedAt && s.status !== 'authorized');
 
@@ -391,7 +391,7 @@ export async function guestPortalRoutes(app: FastifyInstance) {
       };
 
       if (method === 'free') {
-        const result = await authorizeSession(s, { record: { method, locale } });
+        const result = await authorizeSession(s, { settings: p, record: { method, locale } });
         return result.ok ? reply.redirect(`${path}/done`, 303) : failed(result.error);
       }
 
@@ -451,12 +451,12 @@ export async function guestPortalRoutes(app: FastifyInstance) {
             req.log.error({ session: s.id }, 'e-mail confirmation could not be sent');
             return fail(g.verifyMailFailed, 502);
           }
-          const grace = await authorizeSession(s, { temporary: true, limits: { timeLimitMinutes: minutes, dataLimitMb: p.dataLimitMb, downKbps: p.downKbps, upKbps: p.upKbps } });
+          const grace = await authorizeSession(s, { temporary: true, settings: p, limits: { timeLimitMinutes: minutes, dataLimitMb: p.dataLimitMb, downKbps: p.downKbps, upKbps: p.upKbps } });
           if (!grace.ok) return failed(grace.error);
           req.log.info({ session: s.id, minutes }, 'e-mail confirmation sent, short access granted');
           return reply.redirect(`${path}/verify?lang=${locale}`, 303);
         }
-        const result = await authorizeSession(s, { record });
+        const result = await authorizeSession(s, { settings: p, record });
         if (!result.ok) return failed(result.error);
         if (p.auth.welcomeMail) void sendGuestMail('guestWelcome', s.tenantId, values.email, locale, { name: values.name, email: values.email, validUntil: result.session.accessUntil });
         return reply.redirect(`${path}/done`, 303);
@@ -470,7 +470,7 @@ export async function guestPortalRoutes(app: FastifyInstance) {
             values.code = '';
             return fail(g[checked.reason], 400, pending ? { masked: maskPhone(pending.phone), canResend: pending.canResend } : undefined);
           }
-          const result = await authorizeSession(s, { record: { method, locale, phone: checked.phone } });
+          const result = await authorizeSession(s, { settings: p, record: { method, locale, phone: checked.phone } });
           return result.ok ? reply.redirect(`${path}/done`, 303) : failed(result.error);
         }
         try {
@@ -904,9 +904,9 @@ export async function guestPortalRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { token: string }; Body: { lang?: string } }>(
     '/portal/:token/verify/resend',
-    // Per IP as agreed; all guests of a location may share one address, so not too tight. The per-session limits below do the real work.
-    // TODO(DevPiet): per IP means one busy hotel can hit this together; check if 20 per 10 minutes is right in practice
-    { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } },
+    // Per guest page, like the sign-in form that sends the first mail: all guests of a hotel share one IP, and a per-IP
+    // limit would let one guest's clicks block the others. The per-session limits below (3 mails, 60 s apart) do the real work.
+    { config: { rateLimit: { max: 5, timeWindow: '10 minutes', keyGenerator: (req: FastifyRequest) => `resend:${(req.params as { token?: string }).token ?? req.ip}` } } },
     async (req, reply) => {
       const s = await loadSession(req.params.token);
       if (!s) return expired(reply, guestLocale(req, req.body?.lang, Object.keys(guestStrings)));
@@ -942,7 +942,10 @@ export async function guestPortalRoutes(app: FastifyInstance) {
     const g = schema.guestSessions;
     const hash = sha256(req.params.token.slice(0, 100));
     const fresh = and(eq(g.emailVerifyTokenHash, hash), isNull(g.emailVerifiedAt), gt(g.emailVerifySentAt, new Date(Date.now() - VERIFY_TOKEN_TTL_MS)));
-    const s = await db.query.guestSessions.findFirst({ where: fresh });
+    // POST confirms in one statement (one confirmation per link, also when clicked twice at the same time); GET only looks
+    const s = confirm
+      ? (await db.update(g).set({ emailVerifiedAt: new Date(), emailVerifyTokenHash: null }).where(fresh).returning())[0]
+      : await db.query.guestSessions.findFirst({ where: fresh });
     const p = s ? await getPortalSettings(s.tenantId) : null;
     const locale = guestLocale(req, req.query.lang, p?.languages ?? Object.keys(guestStrings));
     const gs = guestStrings[locale];
@@ -954,25 +957,25 @@ export async function guestPortalRoutes(app: FastifyInstance) {
       const form = `<form method="post" action="${esc(path)}?lang=${locale}"><button class="cp-btn" type="submit">${esc(gs.verifyConfirm)}</button></form>`;
       return html(reply, renderMessage(locale, gs.verifyConfirmTitle, fill(gs.verifyConfirmBody, { email: s.email }), { ...opts, extra: form }));
     }
-    // One confirmation per link, also when it is clicked twice at the same time
-    const [confirmed] = await db.update(g).set({ emailVerifiedAt: new Date(), emailVerifyTokenHash: null }).where(and(eq(g.id, s.id), fresh)).returning();
-    if (!confirmed) return gone();
     req.log.info({ session: s.id }, 'guest e-mail address confirmed');
-    if (confirmed.status === 'authorized' && confirmed.accessUntil && confirmed.accessUntil > new Date()) {
+    if (s.status === 'authorized' && s.accessUntil && s.accessUntil > new Date()) {
       return html(reply, renderMessage(locale, gs.verifyDoneTitle, gs.verifyDoneBody, opts));
     }
     // Normal access now, with the portal's own limits; the marketing contact and webhook follow from here
-    const result = await authorizeSession(confirmed, {
+    const result = await authorizeSession(s, {
       retries: 1,
-      record: { method: 'email', locale: confirmed.locale, email: confirmed.email, name: confirmed.name, phone: confirmed.phone, marketingOptIn: confirmed.marketingOptIn },
+      settings: p,
+      // Device gone: the address stays confirmed and the session is not "failed"
+      keepStatusOnFailure: true,
+      record: { method: 'email', locale: s.locale, email: s.email, name: s.name, phone: s.phone, marketingOptIn: s.marketingOptIn },
     });
     if (!result.ok) {
       // Address confirmed, but the device left the network: the next sign-in skips the confirmation
       req.log.info({ session: s.id, error: result.error }, 'confirmed guest not connected; the device is no longer on the network');
       return html(reply, renderMessage(locale, gs.verifyDoneTitle, gs.verifyReconnectBody, opts));
     }
-    if (p.auth.welcomeMail && confirmed.email) {
-      void sendGuestMail('guestWelcome', confirmed.tenantId, confirmed.email, normalizeLocale(confirmed.locale) ?? locale, { name: confirmed.name ?? '', email: confirmed.email, validUntil: result.session.accessUntil });
+    if (p.auth.welcomeMail && s.email) {
+      void sendGuestMail('guestWelcome', s.tenantId, s.email, normalizeLocale(s.locale) ?? locale, { name: s.name ?? '', email: s.email, validUntil: result.session.accessUntil });
     }
     return html(reply, renderMessage(locale, gs.verifyDoneTitle, gs.verifyDoneBody, opts));
   };

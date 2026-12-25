@@ -19,7 +19,7 @@ Query parameters (all optional):
 | `status` | `all` (default) \| `online` \| `unverified` \| `pending` \| `failed` \| `expired` | `online` = authorized and access not ended; `unverified` = signed up by e-mail, confirmation still open; `pending` = never completed (not unverified); `expired` = authorized but access over. |
 | `from`, `to` | ISO date `YYYY-MM-DD` | Arrival (`createdAt`) range, inclusive, in server time. |
 | `cursor` | opaque string | From `nextCursor` of the previous page. |
-| `limit` | int 1–200, default 50 | Page size. |
+| `limit` | int, default 100, max 500 | Page size. A larger number is cut to 500 and a missing or unusable one gives the default (never a 400): API clients from before the search sent up to 500. The admin UI asks for 50. |
 | `format` | `csv` | Download all matches (same filters, no paging, max 50,000 rows) as `text/csv` with a header row: `arrived,status,method,name,email,email_confirmed,phone,marketing_opt_in,voucher,package,device,site,access_until`. |
 
 JSON response:
@@ -29,11 +29,17 @@ JSON response:
   "guests": [Guest],
   "nextCursor": "string or null",
   "total": 1234,
+  "totalCapped": false,
   "stats": { "today": 12, "active": 5, "unverified": 1 }
 }
 ```
 
-`total` = number of rows matching the filters (exact). Newest first (`createdAt desc, id desc`), keyset pagination.
+`total` = number of rows matching the filters, counted exactly up to 10,000; above that `total` is 10000 and
+`totalCapped` is `true` (show "10,000+"). It is counted on the first page and carried in `nextCursor`, so later
+pages return the same total without counting again. Newest first (`createdAt desc, id desc`), keyset pagination.
+
+`stats.unverified` = guests whose confirmation link can still be used (sent less than 24 h ago, not confirmed,
+not authorized or failed). The `unverified` status filter is wider: every e-mail sign-up that never confirmed.
 
 `Guest` = the existing fields (id, clientMac, apMac, ssid, status, error, locale, siteName,
 createdAt, authorizedAt, accessUntil, method, name, email, phone, marketingOptIn, voucherCode,
@@ -74,7 +80,7 @@ UI: in Portal settings → access, under the e-mail method fields, a toggle + mi
    links, so GET never confirms). `POST` confirms: sets `emailVerifiedAt`, clears the token hash,
    then authorizes with the normal portal limits (status `authorized`, `guest.authorized` webhook,
    marketing contact, welcome mail if enabled). If the device is no longer on the network the
-   address is still confirmed and the page says to reconnect to the Wi-Fi. Tokens are valid 24 h.
+   address is still confirmed, the session keeps its status (not `failed`) and the page says to reconnect to the Wi-Fi. Tokens are valid 24 h.
    Unknown/used token → friendly "link no longer valid" page (404).
 6. If the guest never confirms, the console's time limit ends access after N minutes. Nothing else.
 
@@ -85,7 +91,9 @@ Marketing opt-in and the welcome mail only happen after confirmation.
 `guest_sessions`: `email_verify_token_hash text unique`, `email_verify_until timestamptz`,
 `email_verified_at timestamptz`, `email_verify_sent_at timestamptz`, `email_verify_sent_count smallint not null default 0`.
 Search indexes: `pg_trgm` (trusted extension; the installer makes the app user the database owner)
-with a GIN trigram index for the free-text search, and a btree on `(tenant_id, client_mac)`.
+with a GIN trigram index for the free-text search, and a btree on `(tenant_id, client_mac)`. The index expression
+is defined once (`guestSearchText` in `schema.ts`) and used by both the index and the query.
+Migration 0017: partial index `(tenant_id, email_verify_sent_at) where email_verify_token_hash is not null` for `stats.unverified`.
 
 ## 5. Public API catalog
 

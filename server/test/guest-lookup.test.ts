@@ -3,9 +3,11 @@ import { test } from 'node:test';
 
 process.env.DATABASE_URL ??= 'postgres://unused@localhost/unused';
 process.env.APP_SECRET ??= 'test-secret-test-secret';
-const { guestQuery, searchTerms, fullMac, escapeLike, encodeCursor, decodeCursor, dateRange, displayStatus, csvRow, toCsv, CSV_HEADER } = await import('../src/services/guestSearch.js');
+const { guestQuery, searchTerms, fullMac, escapeLike, encodeCursor, decodeCursor, dateRange, displayStatus, csvRow, toCsv, CSV_HEADER, GUEST_PAGE_DEFAULT, GUEST_PAGE_MAX } = await import('../src/services/guestSearch.js');
 const { portalInput } = await import('../src/routes/portal.js');
-const { defaultPortalAuth } = await import('../src/db/schema.js');
+const { defaultPortalAuth, guestSearchText, guestSessions } = await import('../src/db/schema.js');
+const { PgDialect } = await import('drizzle-orm/pg-core');
+const { readFileSync } = await import('node:fs');
 const { guestStrings } = await import('../src/shared/guestStrings.js');
 const { mailKinds } = await import('../src/shared/mailDesign.js');
 
@@ -44,10 +46,37 @@ test('cursors round-trip and reject garbage', () => {
   assert.equal(decodeCursor(Buffer.from("2026-12-24T10:11:12Z|1' or 1=1").toString('base64url')), null);
 });
 
+test('cursors carry the total of the first page, capped or not', () => {
+  const id = '3f1c2a7e-1b2c-4d5e-8f90-123456789abc';
+  const at = '2026-12-24T10:11:12.123456Z';
+  assert.deepEqual(decodeCursor(encodeCursor(at, id, { value: 1234, capped: false })), { createdAt: at, id, total: 1234, capped: false });
+  assert.deepEqual(decodeCursor(encodeCursor(at, id, { value: 10000, capped: true })), { createdAt: at, id, total: 10000, capped: true });
+  // Garbage after the id is still refused
+  assert.equal(decodeCursor(Buffer.from(`${at}|${id}|12x`).toString('base64url')), null);
+  assert.equal(decodeCursor(Buffer.from(`${at}|${id}|-1`).toString('base64url')), null);
+});
+
+test('the search expression is the one of the trigram index (one source of truth)', () => {
+  const dialect = new PgDialect();
+  // As drizzle-kit writes it into the index: unqualified columns
+  const forIndex = dialect.sqlToQuery(guestSearchText(guestSessions), 'indexes').sql;
+  const migration = readFileSync(new URL('../drizzle/0016_guest_lookup.sql', import.meta.url), 'utf8');
+  assert.ok(migration.includes(`USING gin (${forIndex} gin_trgm_ops)`), forIndex);
+  // In a query: the same expression with qualified columns (the joined tables have a "name" too)
+  const forQuery = dialect.sqlToQuery(guestSearchText(guestSessions)).sql;
+  assert.equal(forQuery, forIndex.replace(/"(name|email|phone|client_mac)"/g, '"guest_sessions"."$1"'));
+});
+
 test('query parameters are validated with defaults', () => {
-  assert.deepEqual(guestQuery.parse({}), { status: 'all', limit: 50 });
-  assert.equal(guestQuery.parse({ limit: '200' }).limit, 200);
-  for (const bad of [{ limit: '0' }, { limit: '201' }, { status: 'x' }, { from: '2026-1-1' }, { from: '2026-13-01' }, { q: 'a'.repeat(121) }, { format: 'xlsx' }]) {
+  assert.deepEqual(guestQuery.parse({}), { status: 'all', limit: GUEST_PAGE_DEFAULT });
+  assert.equal(GUEST_PAGE_DEFAULT, 100);
+  assert.equal(guestQuery.parse({ limit: '50' }).limit, 50);
+  // Older API clients: up to 500 as before, more is cut to the maximum, nonsense gives the default — never a 400
+  assert.equal(guestQuery.parse({ limit: '500' }).limit, 500);
+  assert.equal(guestQuery.parse({ limit: '5000' }).limit, GUEST_PAGE_MAX);
+  assert.equal(guestQuery.parse({ limit: '12.7' }).limit, 12);
+  for (const odd of ['0', '-3', 'abc', '']) assert.equal(guestQuery.parse({ limit: odd }).limit, GUEST_PAGE_DEFAULT, odd);
+  for (const bad of [{ status: 'x' }, { from: '2026-1-1' }, { from: '2026-13-01' }, { q: 'a'.repeat(121) }, { format: 'xlsx' }]) {
     assert.equal(guestQuery.safeParse(bad).success, false, JSON.stringify(bad));
   }
   const { start, end } = dateRange('2026-12-01', '2026-12-24');

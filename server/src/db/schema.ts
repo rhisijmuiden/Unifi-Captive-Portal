@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { Manifest, Schedule } from '../services/backup/format.js';
 import type { MailDesign } from '../shared/mailDesign.js';
 import type { FieldMode, LoginMethod, PortalDesign } from '../shared/portalDesign.js';
@@ -314,13 +314,16 @@ export const portalSettings = pgTable('portal_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** The columns the guest search reads; the table itself (queries) or its builder columns (the index). */
+type GuestSearchColumns = { name: AnyPgColumn; email: AnyPgColumn; phone: AnyPgColumn; clientMac: AnyPgColumn };
+
 /**
  * The text the guest search looks in: name, e-mail, phone and the MAC without colons, lower case.
- * Must stay identical to the GIN trigram index expression in migration 0016, or the index is not used.
+ * The single source of truth for both the GIN trigram index below and the query in GET /api/guests:
+ * Postgres only uses the index when the query repeats the index expression exactly.
  */
-export const guestSearchText = sql.raw(
-  `lower(coalesce("name", '') || ' ' || coalesce("email", '') || ' ' || coalesce("phone", '') || ' ' || replace("client_mac", ':', ''))`,
-);
+export const guestSearchText = (t: GuestSearchColumns) =>
+  sql`lower(coalesce(${t.name}, '') || ' ' || coalesce(${t.email}, '') || ' ' || coalesce(${t.phone}, '') || ' ' || replace(${t.clientMac}, ':', ''))`;
 
 export const guestSessions = pgTable(
   'guest_sessions',
@@ -372,7 +375,9 @@ export const guestSessions = pgTable(
     index('guest_sessions_online_idx').on(t.tenantId, t.accessUntil).where(sql`${t.status} = 'authorized'`),
     // Guest search: a device MAC from the UniFi dashboard, or a name/e-mail/phone fragment
     index('guest_sessions_mac_idx').on(t.tenantId, t.clientMac),
-    index('guest_sessions_search_idx').using('gin', sql`${guestSearchText} gin_trgm_ops`),
+    index('guest_sessions_search_idx').using('gin', sql`${guestSearchText(t)} gin_trgm_ops`),
+    // "Awaiting confirmation" tile: only links that are still open, a handful per customer at any time
+    index('guest_sessions_verify_open_idx').on(t.tenantId, t.emailVerifySentAt).where(sql`${t.emailVerifyTokenHash} is not null`),
   ],
 );
 

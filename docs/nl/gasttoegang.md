@@ -23,6 +23,18 @@ Op dezelfde pagina stel je de voorwaarden in (per taal), of akkoord gaan verplic
 - **Naam** en **Telefoonnummer** kunnen elk *niet vragen*, *optioneel* of *verplicht* zijn.
 - **Toestemming vragen voor nieuws en aanbiedingen** voegt een apart, niet aangevinkt vakje toe. Alleen gasten die het aanvinken hebben *opt-in* in de gastenlijst; gebruik alleen die voor marketing.
 - **Welkomstmail sturen** stuurt de e-mail *Welkom voor gasten*; die pas je aan bij **Gast-e-mails**.
+- **E-mailadres laten bevestigen** controleert of het adres echt bestaat. De gast is even online (standaard 10 minuten, 2 tot 60) en krijgt de e-mail *E-mailadres bevestigen*. De toegang loopt door met je normale limieten zodra de gast op **Bevestigen** klikt op de pagina die de link opent; zonder bevestiging stopt de toegang als de korte tijd om is. Een apparaat dat hetzelfde adres eerder bevestigde, krijgt de vraag niet opnieuw. De nieuwsbrief-opt-in en de welkomstmail tellen pas na bevestiging. In de gastenlijst staan zulke gasten op *Wacht op bevestiging* tot ze bevestigen.
+
+## Een gast vinden bij een apparaat (MAC-adres)
+
+Zie je in het UniFi-dashboard een apparaat met misbruik of buitensporig veel verkeer? Kopieer het MAC-adres en plak het in het zoekveld bovenaan **Gasten** (met `/` spring je erheen). Er wordt gezocht in alle opgeslagen sessies, niet alleen de laatste, op:
+
+- het MAC-adres van het apparaat in elke notatie (`AA:BB:CC:DD:EE:FF`, `aa-bb-cc-dd-ee-ff`, `aabb.ccdd.eeff`) of een stuk van minstens 4 tekens, zoals de laatste helft;
+- de naam, het e-mailadres en het telefoonnummer dat de gast invulde.
+
+Verfijn op status (online, wacht op bevestiging, niet afgerond, mislukt, verlopen) en aankomstdatum. De zoekopdracht staat in het paginaadres, dus je kunt hem bewaren of delen. **CSV exporteren** downloadt alle resultaten. Via de API: `GET /api/guests?q=…&status=…&from=…&to=…`.
+
+> UniFi zelf wordt niet bijgewerkt: de officiële UniFi Network API (die het portaal gebruikt, ook via Site Manager) kan de naam of notitie van een apparaat niet wijzigen. De zoekfunctie hierboven is de weg van apparaat naar gast.
 
 ## Toegang vragen
 
