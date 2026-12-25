@@ -4,6 +4,29 @@
 
 Alle noemenswaardige wijzigingen per versie. Versies volgen [Semantic Versioning](https://semver.org/lang/nl/); testversies hebben een achtervoegsel zoals `-beta.1`.
 
+## [1.0.1-beta.8] - 2026-12-25 (testkanaal)
+
+Vind de gast achter een apparaat, en laat gasten hun e-mailadres bevestigen.
+
+### Toegevoegd
+
+- **Gasten zoeken** in **Gasten**: plak een MAC-adres uit het UniFi-dashboard (elke notatie, of een stuk van minstens 4 tekens) of zoek op naam, e-mail of telefoon, in alle opgeslagen sessies. Filters op status en aankomstdatum, "Meer laden", de zoekopdracht in het paginaadres (bewaren of delen) en `/` om naar het zoekveld te springen. Kopieerknoppen bij MAC en e-mail.
+- **E-mailadres laten bevestigen** (Portaalinstellingen, e-mailregistratie): de gast is even online (standaard 10 minuten, 2 tot 60) en krijgt een e-mail met een bevestigingslink. Met **Bevestigen** loopt de toegang door met de normale limieten; zonder stopt de toegang. Eén korte periode per apparaat per dag; een apparaat dat hetzelfde adres in de afgelopen 30 dagen bevestigde, krijgt de vraag niet opnieuw. Mails gaan pas weg als het apparaat op het netwerk is gevonden, maximaal 3 per gastpagina en 6 per apparaat per uur. Nieuwe gastmail *E-mailadres bevestigen*, aan te passen in de e-mailontwerper. Opt-in, welkomstmail en de webhook `guest.authorized` volgen pas na bevestiging.
+- Gaststatus *Wacht op bevestiging* en een tegel met het aantal open bevestigingen.
+- API: `GET /api/guests` kent `q`, `status`, `from`, `to`, `cursor`, `limit` en `format=csv`, en geeft `total` en `nextCursor` terug.
+
+### Gewijzigd
+
+- **CSV exporteren** bij Gasten komt nu van de server en bevat alle resultaten, niet alleen de rijen op het scherm. Nieuwe kolom `email_confirmed`.
+
+### Niet mogelijk
+
+- De naam of het e-mailadres van de gast in de apparaatnaam of notitie in UniFi zetten: de officiële UniFi Network API (Network 11.1) kan de naam of notitie van een client niet wijzigen, en Site Manager laat alleen die API toe. De zoekfunctie is de weg van apparaat naar gast.
+
+### Snelheid
+
+- Zoeken gebruikt een trigram-index (PostgreSQL `pg_trgm`, migraties 0016 en 0017): ongeveer 4 ms per pagina bij 500.000 sessies; aantallen boven 10.000 tonen als "10.000+".
+
 ## [1.0.1-beta.6] - 2026-12-09 (testkanaal)
 
 Beveiligings- en snelheidscontrole, en aanpassingen voor de nieuwste UniFi Network-versies (10.x, 11.0, 11.1).

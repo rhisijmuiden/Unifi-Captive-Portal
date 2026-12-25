@@ -1,4 +1,4 @@
-# Contract: guest search and e-mail confirmation (1.0.1-beta.7)
+# Contract: guest search and e-mail confirmation (1.0.1-beta.8)
 
 Shared agreement between the server (JuniorPiet/DevPiet) and the admin UI (DesignPiet).
 Goal (customer feedback): find which guest a device belongs to (by MAC, name, e-mail, phone)

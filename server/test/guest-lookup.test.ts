@@ -158,3 +158,30 @@ test('the confirmation mail and pages have their texts', () => {
     assert.match(s.verifyPendingBody, /\{\{minutes\}\}/);
   }
 });
+
+test('e-mail confirmation: the device must be on the network before a mail goes out, and mails are capped per device', () => {
+  const src = readFileSync(new URL('../src/routes/guestPortal.ts', import.meta.url), 'utf8');
+  const start = src.indexOf('if (p.auth.emailVerify && !(await emailConfirmedBefore(');
+  assert.ok(start > 0);
+  const block = src.slice(start, src.indexOf("return reply.redirect(`${path}/verify", start));
+  const cap = block.indexOf('verifyMailsByDevice(s)) >= VERIFY_DEVICE_MAX_MAILS');
+  const grace = block.indexOf('authorizeSession(s, { temporary: true');
+  const mail = block.indexOf('sendVerifyMail(');
+  assert.ok(cap >= 0 && grace > cap && mail > grace, 'cap, then short access, then the mail');
+  // The per-page count is claimed in one statement (parallel submits cannot slip past it)
+  assert.ok(block.indexOf('lt(gs.emailVerifySentCount, VERIFY_MAX_MAILS)') > grace && block.indexOf('lt(gs.emailVerifySentCount, VERIFY_MAX_MAILS)') < mail);
+  // The resend button is capped per device too
+  const resend = src.slice(src.indexOf("'/portal/:token/verify/resend'"));
+  assert.ok(resend.indexOf('verifyMailsByDevice(s)') < resend.indexOf('sendVerifyMail('));
+});
+
+test('e-mail confirmation: one short window per device per day, and a confirmed address is trusted for 30 days', () => {
+  const src = readFileSync(new URL('../src/routes/guestPortal.ts', import.meta.url), 'utf8');
+  const connect = src.slice(src.indexOf('if (p.auth.emailVerify &&'));
+  // Signing up again only gets what is left of the first window
+  assert.ok(connect.indexOf('shortAccessDeadline(') < connect.indexOf('authorizeSession('));
+  assert.match(connect, /if \(minutes < 1\) return fail\(g\.verifyTimeUsed/);
+  assert.match(connect, /emailVerifyUntil: deadline/);
+  assert.match(src, /VERIFY_WINDOW_RESET_MS = 24 \* 60 \* 60_000/);
+  assert.match(src, /gt\(g\.emailVerifiedAt, new Date\(Date\.now\(\) - VERIFY_REMEMBER_MS\)\)/);
+});

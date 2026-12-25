@@ -45,6 +45,13 @@ type ConnectBody = Partial<Record<'method' | 'terms' | 'lang' | 'name' | 'email'
 /** E-mail confirmation: at most this many mails per guest page, this far apart (link lifetime: VERIFY_TOKEN_TTL_MS). */
 const VERIFY_MAX_MAILS = 3;
 const VERIFY_RESEND_GAP_MS = 60_000;
+/** And at most this many per device (MAC) per customer per hour, over all its guest pages. */
+export const VERIFY_DEVICE_MAX_MAILS = 6;
+const VERIFY_DEVICE_WINDOW_MS = 60 * 60_000;
+/** A device gets one short window without confirmation per day. */
+const VERIFY_WINDOW_RESET_MS = 24 * 60 * 60_000;
+/** An address confirmed on a device is trusted again on that device for this long. */
+const VERIFY_REMEMBER_MS = 30 * 24 * 60 * 60_000;
 /** A confirmation was asked on this guest page and not given yet. */
 const verifyOpen = (s: GuestSession) => Boolean(s.emailVerifyUntil && !s.emailVerifiedAt && s.status !== 'authorized');
 
@@ -261,10 +268,36 @@ export async function guestPortalRoutes(app: FastifyInstance) {
   const emailConfirmedBefore = async (s: GuestSession, email: string) => {
     const g = schema.guestSessions;
     const hit = await db.query.guestSessions.findFirst({
-      where: and(eq(g.tenantId, s.tenantId), eq(g.clientMac, s.clientMac), eq(g.email, email), isNotNull(g.emailVerifiedAt)),
+      where: and(eq(g.tenantId, s.tenantId), eq(g.clientMac, s.clientMac), eq(g.email, email), gt(g.emailVerifiedAt, new Date(Date.now() - VERIFY_REMEMBER_MS))),
       columns: { id: true },
     });
     return Boolean(hit);
+  };
+
+  /**
+   * End of this device's short access without confirmation. A device gets one short window per day: signing up
+   * again (another address, a new guest page) only gets what is left of it, so the time limit cannot be dodged.
+   */
+  const shortAccessDeadline = async (s: GuestSession, minutes: number) => {
+    const g = schema.guestSessions;
+    const [row] = await db
+      .select({ until: sql<Date | null>`min(${g.emailVerifyUntil})` })
+      .from(g)
+      .where(and(eq(g.tenantId, s.tenantId), eq(g.clientMac, s.clientMac), isNull(g.emailVerifiedAt), gt(g.emailVerifyUntil, new Date(Date.now() - VERIFY_WINDOW_RESET_MS))));
+    return row?.until ? new Date(row.until) : new Date(Date.now() + minutes * 60_000);
+  };
+
+  /**
+   * Confirmation mails this device (MAC) had sent at this customer in the last hour, over all its guest pages.
+   * A new guest page is one redirect away, so the per-page limit alone would not stop a mail flood.
+   */
+  const verifyMailsByDevice = async (s: GuestSession) => {
+    const g = schema.guestSessions;
+    const [row] = await db
+      .select({ value: sql<number>`coalesce(sum(${g.emailVerifySentCount}), 0)::int` })
+      .from(g)
+      .where(and(eq(g.tenantId, s.tenantId), eq(g.clientMac, s.clientMac), gt(g.emailVerifySentAt, new Date(Date.now() - VERIFY_DEVICE_WINDOW_MS))));
+    return row?.value ?? 0;
   };
 
   const sendVerifyMail = async (s: GuestSession, token: string, input: { name: string | null; email: string; locale: Locale; minutes: number }) => {
@@ -433,26 +466,35 @@ export async function guestPortalRoutes(app: FastifyInstance) {
         // Confirmation asked, and this device has not confirmed this address before: short access and a link by e-mail
         if (p.auth.emailVerify && !(await emailConfirmedBefore(s, values.email))) {
           if (s.emailVerifySentCount >= VERIFY_MAX_MAILS) return fail(g.verifyResendLimit, 429);
-          const minutes = p.auth.emailVerifyMinutes;
+          if ((await verifyMailsByDevice(s)) >= VERIFY_DEVICE_MAX_MAILS) return fail(g.verifyResendLimit, 429);
+          const deadline = await shortAccessDeadline(s, p.auth.emailVerifyMinutes);
+          const minutes = Math.ceil((deadline.getTime() - Date.now()) / 60_000);
+          if (minutes < 1) return fail(g.verifyTimeUsed, 403);
+          // Short access first: it proves the device is on the customer's network. A guest page can be opened from
+          // anywhere with a made-up MAC, and sending the mail before this would make the portal a mail cannon.
+          const grace = await authorizeSession(s, { temporary: true, settings: p, limits: { timeLimitMinutes: minutes, dataLimitMb: p.dataLimitMb, downKbps: p.downKbps, upKbps: p.upKbps } });
+          if (!grace.ok) return failed(grace.error);
           const token = randomToken();
-          await db
-            .update(schema.guestSessions)
+          const gs = schema.guestSessions;
+          // Counted in the statement itself, so parallel submits of one guest page cannot get past the limit
+          const [claimed] = await db
+            .update(gs)
             .set({
               ...record,
-              emailVerifyUntil: new Date(Date.now() + minutes * 60_000),
+              emailVerifyUntil: deadline,
               emailVerifyTokenHash: sha256(token),
               emailVerifiedAt: null,
               emailVerifySentAt: new Date(),
-              emailVerifySentCount: s.emailVerifySentCount + 1,
+              emailVerifySentCount: sql`${gs.emailVerifySentCount} + 1`,
             })
-            .where(eq(schema.guestSessions.id, s.id));
+            .where(and(eq(gs.id, s.id), lt(gs.emailVerifySentCount, VERIFY_MAX_MAILS)))
+            .returning({ id: gs.id });
+          if (!claimed) return fail(g.verifyResendLimit, 429);
           if (!(await sendVerifyMail(s, token, { ...record, minutes }))) {
             await db.update(schema.guestSessions).set({ emailVerifyTokenHash: null, emailVerifyUntil: null }).where(eq(schema.guestSessions.id, s.id));
             req.log.error({ session: s.id }, 'e-mail confirmation could not be sent');
             return fail(g.verifyMailFailed, 502);
           }
-          const grace = await authorizeSession(s, { temporary: true, settings: p, limits: { timeLimitMinutes: minutes, dataLimitMb: p.dataLimitMb, downKbps: p.downKbps, upKbps: p.upKbps } });
-          if (!grace.ok) return failed(grace.error);
           req.log.info({ session: s.id, minutes }, 'e-mail confirmation sent, short access granted');
           return reply.redirect(`${path}/verify?lang=${locale}`, 303);
         }
@@ -914,7 +956,7 @@ export async function guestPortalRoutes(app: FastifyInstance) {
       const locale = guestLocale(req, req.body?.lang ?? s.locale, p.languages);
       const back = (sent: string) => reply.redirect(`/portal/${s.token}/verify?lang=${locale}&sent=${sent}`, 303);
       if (!verifyOpen(s) || !s.email) return reply.redirect(`/portal/${s.token}?lang=${locale}`, 303);
-      if (s.emailVerifySentCount >= VERIFY_MAX_MAILS) return back('limit');
+      if (s.emailVerifySentCount >= VERIFY_MAX_MAILS || (await verifyMailsByDevice(s)) >= VERIFY_DEVICE_MAX_MAILS) return back('limit');
       const g = schema.guestSessions;
       const token = randomToken();
       // Only when the limits still hold at this moment, so two quick clicks send one mail

@@ -4,6 +4,29 @@
 
 All notable changes per version. Versions follow [Semantic Versioning](https://semver.org/); test versions carry a suffix such as `-beta.1`.
 
+## [1.0.1-beta.8] - 2026-12-25 (test channel)
+
+Find the guest behind a device, and make guests confirm their e-mail address.
+
+### Added
+
+- **Guest search** in **Guests**: paste a MAC address from the UniFi dashboard (any notation, or a part of at least 4 characters) or search by name, e-mail or phone, over all stored sessions. Filters for status and arrival date, "Load more" paging, the search in the page address (bookmark or share it) and `/` to jump to the search field. Copy buttons next to MAC and e-mail.
+- **Confirm e-mail address** (Portal settings, e-mail registration): the guest is online for a short time (10 minutes by default, 2 to 60) and gets an e-mail with a confirmation link. Clicking **Confirm** continues access with the normal limits; without it access ends. One short window per device per day; a device that confirmed the same address in the last 30 days is not asked again. Mails only go out once the device is found on the network, at most 3 per guest page and 6 per device per hour. New guest e-mail *Confirm e-mail address*, editable in the e-mail designer. Opt-in, welcome e-mail and the `guest.authorized` webhook follow after confirmation.
+- Guest status *Awaiting confirmation* and a tile with the number of open confirmations.
+- API: `GET /api/guests` takes `q`, `status`, `from`, `to`, `cursor`, `limit` and `format=csv`, and returns `total` and `nextCursor`.
+
+### Changed
+
+- **Export CSV** in Guests now comes from the server and holds every match, not only the rows on screen. New column `email_confirmed`.
+
+### Not possible
+
+- Writing the guest's name or e-mail to the device name or note in UniFi: the official UniFi Network API (Network 11.1) has no way to change a client's name or note, and Site Manager only allows that API. The search is the way from a device to a guest.
+
+### Speed
+
+- Search uses a trigram index (PostgreSQL `pg_trgm`, migrations 0016 and 0017): about 4 ms per page with 500,000 sessions; counts above 10,000 show as "10,000+".
+
 ## [1.0.1-beta.6] - 2026-12-09 (test channel)
 
 Security and speed check, and adjustments for the latest UniFi Network releases (10.x, 11.0, 11.1).
