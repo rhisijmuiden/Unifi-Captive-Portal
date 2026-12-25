@@ -180,6 +180,15 @@ export function defaultMailTemplate(kind: MailKind, locale: Locale): MailContent
         { type: 'text', text: m('privacyIgnore') },
       ],
     },
+    guestVerify: {
+      subject: m('verifySubject'),
+      blocks: [
+        { type: 'heading', text: m('verifyTitle') },
+        { type: 'text', text: m('verifyBody') },
+        { type: 'button', label: m('verifyButton'), url: '{{actionUrl}}' },
+        { type: 'text', text: m('verifyIgnore') },
+      ],
+    },
     paymentReceipt: {
       subject: m('receiptSubject'),
       blocks: [

@@ -91,6 +91,13 @@ type AuthorizeOptions = {
   limits?: GuestLimits & { timeLimitMinutes: number };
   /** Short access while paying: the console lets the guest through, the session stays pending. */
   temporary?: boolean;
+  /** The tenant's portal settings when the caller already has them (saves a query). */
+  settings?: PortalSettings;
+  /**
+   * A failure leaves the session as it is instead of marking it `failed`: used when the outcome of the
+   * session is already decided, such as an e-mail address confirmed after the device left the network.
+   */
+  keepStatusOnFailure?: boolean;
   /** Extra fields stored on the session once access is granted (method, e-mail, …). */
   record?: Partial<Pick<GuestSession, 'method' | 'name' | 'email' | 'phone' | 'marketingOptIn' | 'voucherId' | 'paymentId' | 'hotelStayId' | 'locale'>>;
 };
@@ -111,7 +118,7 @@ export async function authorizeSession(s: GuestSession, opts: AuthorizeOptions =
       client = await findClient(target, site.unifiSiteId, s.clientMac);
     }
     if (!client) throw new UnifiError('Device not found on the network');
-    const p = await getPortalSettings(s.tenantId);
+    const p = opts.settings ?? (await getPortalSettings(s.tenantId));
     const limits = opts.limits ?? p;
     await authorizeGuest(target, site.unifiSiteId, client.id, limits);
     if (opts.temporary) return { ok: true as const, session: s, settings: p };
@@ -145,8 +152,9 @@ export async function authorizeSession(s: GuestSession, opts: AuthorizeOptions =
     return { ok: true as const, session: updated, settings: p };
   } catch (err) {
     const message = err instanceof UnifiError ? err.message : String(err);
-    // A failed short access while paying does not fail the session: the payment can still complete
-    if (!opts.temporary) await db.update(schema.guestSessions).set({ status: 'failed', error: message }).where(eq(schema.guestSessions.id, s.id));
+    // A failed short access while paying does not fail the session: the payment can still complete.
+    // Neither does a confirmed e-mail address whose device has left: the address is good, the guest simply reconnects.
+    if (!opts.temporary && !opts.keepStatusOnFailure) await db.update(schema.guestSessions).set({ status: 'failed', error: message }).where(eq(schema.guestSessions.id, s.id));
     return { ok: false as const, error: message };
   }
 }

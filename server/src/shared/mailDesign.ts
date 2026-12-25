@@ -49,6 +49,7 @@ export type MailKind =
   | 'fabricConsoleFound'
   | 'guestWelcome'
   | 'guestPrivacy'
+  | 'guestVerify'
   | 'paymentReceipt'
   | 'accessRequest';
 
@@ -74,6 +75,7 @@ export const mailKinds: Record<MailKind, { tenant: boolean; vars: string[]; data
   fabricConsoleFound: { tenant: false, vars: ['tenantName', 'fabricName', 'consoleNames', 'actionUrl'], data: false },
   guestWelcome: { tenant: true, vars: ['name', 'email', 'networkName', 'validUntil'], data: false },
   guestPrivacy: { tenant: true, vars: ['email', 'networkName', 'actionUrl'], data: false },
+  guestVerify: { tenant: true, vars: ['name', 'email', 'minutes', 'networkName', 'actionUrl'], data: false },
   paymentReceipt: { tenant: true, vars: ['name', 'email', 'networkName', 'package', 'amount', 'reference', 'date', 'validUntil'], data: true },
   accessRequest: { tenant: true, vars: ['name', 'email', 'message', 'networkName', 'ssid', 'device', 'date', 'actionUrl'], data: true },
 };
@@ -100,6 +102,7 @@ export const sampleVars: Record<string, string> = {
   reference: 'tr_WDqYK6vllg',
   date: '20-10-2026 14:32',
   validUntil: '21-10-2026 14:32',
+  minutes: '10',
   companyName: 'RHIS',
   invoiceNumber: '2026-0042',
   issueDate: '01-11-2026',

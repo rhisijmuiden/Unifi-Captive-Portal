@@ -191,11 +191,11 @@ export function dataRows(rows: [string, string][]) {
 
 /** Welcome and receipt e-mails to guests; never throws, a failed e-mail must not block access. */
 export async function sendGuestMail(
-  kind: Extract<MailKind, 'guestWelcome' | 'paymentReceipt' | 'guestPrivacy'>,
+  kind: Extract<MailKind, 'guestWelcome' | 'paymentReceipt' | 'guestPrivacy' | 'guestVerify'>,
   tenantId: string,
   to: string,
   locale: Locale,
-  input: { name: string; email: string; validUntil: Date | null; actionUrl?: string; package?: string; amount?: string; reference?: string; date?: Date; rows?: [string, string][] },
+  input: { name: string; email: string; validUntil: Date | null; actionUrl?: string; minutes?: number; package?: string; amount?: string; reference?: string; date?: Date; rows?: [string, string][] },
 ) {
   try {
     const smtp = await getSettings('smtp');
@@ -211,6 +211,7 @@ export async function sendGuestMail(
       amount: input.amount ?? '',
       reference: input.reference ?? '',
       date: formatDateTime(locale, input.date ?? new Date()),
+      minutes: input.minutes != null ? String(input.minutes) : '',
     };
     const rows = [...(input.rows ?? []), ...(input.date ? [[t(locale, 'mail.receiptDate'), vars.date] as [string, string]] : [])];
     const { subject, html, text } = await renderTemplate(kind, locale, tenantId, { vars, ...dataRows(rows) });

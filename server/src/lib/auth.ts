@@ -161,3 +161,13 @@ export function tenantScope(req: FastifyRequest, manage = false): string {
   if (manage && user.role !== 'tenant_admin') throw forbidden();
   return user.tenantId;
 }
+
+/**
+ * For downloads of personal data (CSV exports): only customer admins, and API keys with write access to the
+ * resource. Team members with read-only access and read-only keys still see the lists, but cannot export them.
+ */
+export function tenantExportScope(req: FastifyRequest, resource: string): string {
+  const tenantId = tenantScope(req, true);
+  if (req.apiKey && !req.apiKey.scopes.includes(`${resource}:write`)) throw forbidden();
+  return tenantId;
+}

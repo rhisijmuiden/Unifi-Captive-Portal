@@ -155,7 +155,7 @@ export const operations: Operation[] = [
     tenant: 'marketing',
     params: [
       { name: 'optIn', in: 'query', type: 'boolean', text: { en: 'Only guests who opted in', nl: 'Alleen gasten met opt-in' } },
-      { name: 'format', in: 'query', enum: ['csv'], text: { en: 'csv for a download of all contacts', nl: 'csv voor een download van alle contacten' } },
+      { name: 'format', in: 'query', enum: ['csv'], text: { en: 'csv for a download of all contacts (needs marketing:write)', nl: 'csv voor een download van alle contacten (vereist marketing:write)' } },
     ],
     summary: { en: 'Guest contacts (e-mail, opt-in, visits)', nl: 'Gastcontacten (e-mail, opt-in, bezoeken)' },
   },
@@ -170,7 +170,21 @@ export const operations: Operation[] = [
   { method: 'DELETE', route: '/api/ads/:id', tenant: 'marketing', params: [id], summary: { en: 'Delete an ad', nl: 'Advertentie verwijderen' } },
   { method: 'POST', route: '/api/media/video', tenant: 'marketing', summary: { en: 'Upload a video (raw mp4 or webm body, max. 25 MB)', nl: 'Video uploaden (mp4 of webm als ruwe body, max. 25 MB)' } },
 
-  { method: 'GET', route: '/api/guests', tenant: 'guests', params: [{ name: 'limit', in: 'query', type: 'integer', text: { en: 'Maximum number (default 100, max. 500)', nl: 'Maximum aantal (standaard 100, max. 500)' } }], summary: { en: 'Latest guest sessions with statistics', nl: 'Laatste gastsessies met statistieken' } },
+  {
+    method: 'GET',
+    route: '/api/guests',
+    tenant: 'guests',
+    params: [
+      { name: 'q', in: 'query', text: { en: 'Search name, e-mail, phone or device MAC (any notation, or a fragment of at least 4 hex digits); max. 120 characters', nl: 'Zoeken op naam, e-mail, telefoon of apparaat-MAC (elke notatie, of een deel van minstens 4 hex-tekens); max. 120 tekens' } },
+      { name: 'status', in: 'query', enum: ['all', 'online', 'unverified', 'pending', 'failed', 'expired'], text: { en: 'Only guests with this status (default all); unverified = e-mail confirmation still open', nl: 'Alleen gasten met deze status (standaard all); unverified = e-mailbevestiging staat nog open' } },
+      { name: 'from', in: 'query', text: { en: 'Arrived on or after this date (YYYY-MM-DD, server time)', nl: 'Aangekomen op of na deze datum (JJJJ-MM-DD, servertijd)' } },
+      { name: 'to', in: 'query', text: { en: 'Arrived on or before this date (YYYY-MM-DD, server time)', nl: 'Aangekomen op of voor deze datum (JJJJ-MM-DD, servertijd)' } },
+      { name: 'cursor', in: 'query', text: { en: 'nextCursor from the previous page', nl: 'nextCursor van de vorige pagina' } },
+      { name: 'limit', in: 'query', type: 'integer', text: { en: 'Page size (default 100, max. 500; a larger number is cut to 500)', nl: 'Paginagrootte (standaard 100, max. 500; een groter getal wordt 500)' } },
+      { name: 'format', in: 'query', enum: ['csv'], text: { en: 'csv for a download of all matches (max. 50,000 rows; needs guests:write)', nl: 'csv voor een download van alle resultaten (max. 50.000 rijen; vereist guests:write)' } },
+    ],
+    summary: { en: 'Search guest sessions (newest first, paged) with total (counted up to 10,000, totalCapped above that) and statistics', nl: 'Gastsessies zoeken (nieuwste eerst, per pagina) met totaal (geteld tot 10.000, daarboven totalCapped) en statistieken' },
+  },
   { method: 'DELETE', route: '/api/guests/:id', tenant: 'guests', params: [id], summary: { en: "Delete a guest's personal data (GDPR)", nl: 'Persoonsgegevens van een gast verwijderen (AVG)' } },
   { method: 'GET', route: '/api/access-requests', tenant: 'guests', summary: { en: '"Ask for access" requests, newest first', nl: 'Verzoeken via "Toegang vragen", nieuwste eerst' } },
   {

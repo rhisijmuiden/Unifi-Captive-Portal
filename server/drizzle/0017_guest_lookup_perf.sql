@@ -1,0 +1,1 @@
+CREATE INDEX "guest_sessions_verify_open_idx" ON "guest_sessions" USING btree ("tenant_id","email_verify_sent_at") WHERE "guest_sessions"."email_verify_token_hash" is not null;

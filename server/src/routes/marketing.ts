@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { db, schema } from '../db/index.js';
-import { audit, tenantScope } from '../lib/auth.js';
+import { audit, tenantExportScope, tenantScope } from '../lib/auth.js';
 import { sentOnly } from '../lib/patch.js';
 import { adminForget, privacyRequests, providerReady, syncContacts, testMarketing } from '../services/marketing.js';
 import { getPublicTenantSettings, getTenantSettings, marketingSettingsSchema, saveTenantSettings, surveySettingsSchema } from '../services/tenantSettings.js';
@@ -45,7 +45,8 @@ export async function marketingRoutes(app: FastifyInstance) {
 
   /** Contacts: everyone who signed in with an e-mail address, newest visit first. */
   app.get<{ Querystring: { optIn?: string; format?: string } }>('/api/marketing/contacts', async (req, reply) => {
-    const tenantId = tenantScope(req);
+    // A download of personal data only for customer admins (and write keys); the list itself for every team member
+    const tenantId = req.query.format === 'csv' ? tenantExportScope(req, 'marketing') : tenantScope(req);
     const c = schema.guestContacts;
     const onlyOptIn = req.query.optIn === '1' || req.query.optIn === 'true';
     const rows = await db.query.guestContacts.findMany({ where: and(eq(c.tenantId, tenantId), onlyOptIn ? eq(c.optIn, true) : undefined), orderBy: [desc(c.lastSeenAt)], limit: 20_000 });

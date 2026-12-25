@@ -216,9 +216,11 @@ export function MarketingPage() {
         title={t('marketing.title')}
         description={t('marketing.description')}
         actions={
-          <Button variant="secondary" icon={<Download className="size-4" />} onClick={() => location.assign(`/api/marketing/contacts?format=csv${onlyOptIn ? '&optIn=1' : ''}`)}>
-            {t('marketing.download')}
-          </Button>
+          scope.canManage && (
+            <Button variant="secondary" icon={<Download className="size-4" />} onClick={() => location.assign(`/api/marketing/contacts?format=csv${onlyOptIn ? '&optIn=1' : ''}`)}>
+              {t('marketing.download')}
+            </Button>
+          )
         }
       />
       <div className="space-y-6">

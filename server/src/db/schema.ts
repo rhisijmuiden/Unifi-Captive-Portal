@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { Manifest, Schedule } from '../services/backup/format.js';
 import type { MailDesign } from '../shared/mailDesign.js';
 import type { FieldMode, LoginMethod, PortalDesign } from '../shared/portalDesign.js';
@@ -272,6 +272,10 @@ export type PortalAuth = {
   approvers: string[];
   /** "Ask for access": an approved device is let in by itself on later visits, until the approval is revoked. */
   approvalRemember: boolean;
+  /** E-mail sign-ups confirm their address through a link; until then they get short access. */
+  emailVerify: boolean;
+  /** Minutes of short access while the e-mail confirmation is open (2–60). */
+  emailVerifyMinutes: number;
 };
 export const defaultPortalAuth: PortalAuth = {
   methods: ['free'],
@@ -282,6 +286,8 @@ export const defaultPortalAuth: PortalAuth = {
   paymentEmail: 'required',
   approvers: [],
   approvalRemember: true,
+  emailVerify: false,
+  emailVerifyMinutes: 10,
 };
 
 export const portalSettings = pgTable('portal_settings', {
@@ -307,6 +313,17 @@ export const portalSettings = pgTable('portal_settings', {
   languages: jsonb('languages').$type<string[]>().notNull().default(['en', 'nl']),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** The columns the guest search reads; the table itself (queries) or its builder columns (the index). */
+type GuestSearchColumns = { name: AnyPgColumn; email: AnyPgColumn; phone: AnyPgColumn; clientMac: AnyPgColumn };
+
+/**
+ * The text the guest search looks in: name, e-mail, phone and the MAC without colons, lower case.
+ * The single source of truth for both the GIN trigram index below and the query in GET /api/guests:
+ * Postgres only uses the index when the query repeats the index expression exactly.
+ */
+export const guestSearchText = (t: GuestSearchColumns) =>
+  sql`lower(coalesce(${t.name}, '') || ' ' || coalesce(${t.email}, '') || ' ' || coalesce(${t.phone}, '') || ' ' || replace(${t.clientMac}, ':', ''))`;
 
 export const guestSessions = pgTable(
   'guest_sessions',
@@ -337,6 +354,12 @@ export const guestSessions = pgTable(
     hotelStayId: uuid('hotel_stay_id'),
     // When the guest saw the advert before signing in (shown once per guest page)
     adSeenAt: timestamp('ad_seen_at', { withTimezone: true }),
+    // E-mail confirmation: SHA-256 of the link token (never the token itself), end of the short access, when confirmed
+    emailVerifyTokenHash: text('email_verify_token_hash').unique(),
+    emailVerifyUntil: timestamp('email_verify_until', { withTimezone: true }),
+    emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    emailVerifySentAt: timestamp('email_verify_sent_at', { withTimezone: true }),
+    emailVerifySentCount: smallint('email_verify_sent_count').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     authorizedAt: timestamp('authorized_at', { withTimezone: true }),
     accessUntil: timestamp('access_until', { withTimezone: true }),
@@ -350,6 +373,11 @@ export const guestSessions = pgTable(
     index('guest_sessions_site_idx').on(t.consoleSiteId),
     // Guests online now (live view, dashboard): only authorized sessions are ever looked up by expiry
     index('guest_sessions_online_idx').on(t.tenantId, t.accessUntil).where(sql`${t.status} = 'authorized'`),
+    // Guest search: a device MAC from the UniFi dashboard, or a name/e-mail/phone fragment
+    index('guest_sessions_mac_idx').on(t.tenantId, t.clientMac),
+    index('guest_sessions_search_idx').using('gin', sql`${guestSearchText(t)} gin_trgm_ops`),
+    // "Awaiting confirmation" tile: only links that are still open, a handful per customer at any time
+    index('guest_sessions_verify_open_idx').on(t.tenantId, t.emailVerifySentAt).where(sql`${t.emailVerifyTokenHash} is not null`),
   ],
 );
 
