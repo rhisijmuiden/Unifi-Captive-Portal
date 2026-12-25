@@ -1,4 +1,4 @@
-import { and, count, eq, gt, ne, or, sql } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { db, schema } from '../db/index.js';
@@ -33,6 +33,24 @@ const codeLimit = { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } 
 // Verified when the e-mail address is unknown, so the answer takes as long as for a real account
 let dummyHash: Promise<string> | null = null;
 const dummyVerify = (password: string) => (dummyHash ??= hashPassword('not-a-real-password-0000')).then((h) => verifyPassword(h, password)).then(() => false);
+
+/** Wrong passwords per account within LOGIN_WINDOW_MS before sign-in is refused for that account */
+export const LOGIN_MAX_FAILURES = 10;
+const LOGIN_WINDOW_MS = 15 * 60_000;
+/** Failed passwords in the window, counted from the last successful sign-in or own password reset/change */
+async function recentLoginFailures(userId: string) {
+  const since = new Date(Date.now() - LOGIN_WINDOW_MS);
+  const [{ value: lastOk }] = await db
+    .select({ value: sql<Date | null>`max(${schema.auditLog.createdAt})` })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.userId, userId), inArray(schema.auditLog.action, ['auth.login', 'auth.password_reset', 'auth.password_changed']), gt(schema.auditLog.createdAt, since)));
+  const from = lastOk ? new Date(lastOk) : since;
+  const [{ value }] = await db
+    .select({ value: count() })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.userId, userId), eq(schema.auditLog.action, 'auth.login_failed'), gt(schema.auditLog.createdAt, from)));
+  return value;
+}
 
 export async function authRoutes(app: FastifyInstance) {
   app.get('/api/auth/state', async (req) => {
@@ -79,6 +97,13 @@ export async function authRoutes(app: FastifyInstance) {
     const sso = await getSettings('sso');
     const user = await db.query.users.findFirst({ where: eq(schema.users.email, body.email.toLowerCase().trim()) });
     const ok = user?.passwordHash ? await verifyPassword(user.passwordHash, body.password) : await dummyVerify(body.password);
+    // Guessing passwords is slowed down per account too, not only per address (spread over many addresses).
+    // Only someone with the right password learns that the account is locked; everyone else sees the usual answer.
+    if (user && (await recentLoginFailures(user.id)) >= LOGIN_MAX_FAILURES) {
+      if (ok) throw unauthorized('errors.accountLocked');
+      throw unauthorized('errors.badCredentials');
+    }
+    if (user && !ok) await db.insert(schema.auditLog).values({ userId: user.id, tenantId: user.tenantId, action: 'auth.login_failed', ip: req.ip });
     if (!user || !ok || !user.isActive) throw unauthorized('errors.badCredentials');
     if (sso.entraEnabled && !sso.allowLocalLogin && user.role !== 'superadmin') {
       throw unauthorized('errors.useMicrosoft');

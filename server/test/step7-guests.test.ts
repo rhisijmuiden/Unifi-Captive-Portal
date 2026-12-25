@@ -29,7 +29,10 @@ test('rooms and surnames match the way guests type them', () => {
   assert.ok(surnameMatches('Müller', 'muller'));
   assert.ok(surnameMatches('Müller', 'Mueller'));
   assert.ok(surnameMatches('Mueller', 'Mueller'));
-  assert.ok(surnameMatches('Vandenberg', 'berg'));
+  // A tail of one word is too easy to guess ("berg", "sen", "stra")
+  assert.ok(!surnameMatches('Vandenberg', 'berg'));
+  assert.ok(!surnameMatches('Dijkstra', 'stra'));
+  assert.ok(surnameMatches('Dijkstra', 'dijkstra'));
   assert.ok(!surnameMatches('Jansen', 'Janssen'));
   assert.ok(!surnameMatches('de Vries', 'de'));
   assert.ok(!surnameMatches('Smit', ''));

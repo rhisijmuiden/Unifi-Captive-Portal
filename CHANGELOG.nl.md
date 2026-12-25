@@ -12,6 +12,9 @@ Update van alle afhankelijkheden en beveiligingscontrole.
 
 - Alle afhankelijkheden bijgewerkt naar de nieuwste versie; `npm audit` meldt geen bekende kwetsbaarheden. Opgelost: een kritieke Vite-melding (GHSA-p4f5-76q4-ffq7, alleen de ontwikkelserver) en een middelzware semver-ReDoS (GHSA-rfgr-cjwv-66j6).
 - Grote upgrades: nodemailer 11 (weigert misvormde adressen in plaats van ze te repareren), undici 8, ssh2 2.0 (met post-quantum `mlkem768x25519-sha256` sleuteluitwisseling voor SFTP/SCP-backups), pdfkit 0.21, @fastify/static 11, i18next 27 en react-i18next 18. Uitgaande verbindingen naar UniFi en webhooks blijven op HTTP/1.1.
+- Inloggen met wachtwoord gaat per account op slot na 10 verkeerde wachtwoorden in 15 minuten (naast de limiet per adres), zodat raden vanaf veel adressen niet meer werkt. Alleen wie het juiste wachtwoord heeft, hoort dat het account op slot zit; een geslaagde login of wachtwoordreset zet de teller op nul.
+- Hotel-login accepteert geen staartje van een achternaam meer ("berg" voor "Vandenberg"); de volledige achternaam of het volledige laatste woord ("Berg" voor "van den Berg") werkt nog wel.
+- Een direct console-adres kan niet meer naar deze server zelf wijzen (127.0.0.1, localhost, ::1) of naar link-local adressen zoals 169.254.169.254, ook niet via een hostnaam die daarheen wijst; LAN-, VPN-/Tailscale- en publieke adressen blijven werken. Het adres moet een kale https-host met eventueel een poort zijn.
 - Herstellen en het terugdraaien van een update laden de databasedump als app-gebruiker in plaats van als root, zodat een gemanipuleerde dump geen shellcommando's als root kan uitvoeren (psql `\!`).
 - De installer en updater maken bestanden in de datamap aan als app-gebruiker, zodat een link daar geen systeembestand aan het app-account kan geven.
 - Het inlogbericht op de console volgt geen links meer in de datamap en leest de banner als app-gebruiker.
